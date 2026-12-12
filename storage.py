@@ -88,6 +88,19 @@ def blur(raw):
         return out.getvalue()
 
 
+def read_info(folder):
+    path = folder / "info.json"
+    if path.is_symlink():
+        return None
+    try:
+        info = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(info, dict) or type(info.get("pages")) is not int or info["pages"] < 1:
+        return None
+    return info
+
+
 class Library:
     def __init__(self, root: Path, translations: Path):
         self.root = root
@@ -98,12 +111,10 @@ class Library:
         result = []
         for folder in sorted(self.root.iterdir(), key=lambda p: p.name):
             if folder.is_dir() and folder.name.isdigit() and not folder.is_symlink():
-                try:
-                    info = json.loads((folder / "info.json").read_text("utf-8"))
+                info = read_info(folder)
+                if info:
                     info["id"] = folder.name
                     result.append(info)
-                except (OSError, ValueError):
-                    continue
         return result
 
     def folder(self, gid):
@@ -133,27 +144,31 @@ class Library:
     async def prepare(self, client, comic, owner_password):
         folder = self.folder(comic["id"])
         output = folder / (str(comic["id"]) + ".pdf")
-        if output.exists() and (folder / "info.json").exists():
-            info = json.loads((folder / "info.json").read_text("utf-8"))
-            if (
-                info.get("link") == comic["link"]
-                and info.get("owner_fingerprint")
-                == hashlib.sha256(owner_password.encode()).hexdigest()
-                and await blocking(valid_pdf, output, str(comic["id"]), info.get("pages"))
-            ):
-                return info, output
+        fingerprint = hashlib.sha256(owner_password.encode()).hexdigest()
+        info = read_info(folder)
+        if (
+            info
+            and not output.is_symlink()
+            and output.is_file()
+            and str(info.get("id")) == folder.name
+            and info.get("link") == comic["link"]
+            and info.get("pages") == comic.get("pages")
+            and info.get("owner_fingerprint") == fingerprint
+            and await blocking(valid_pdf, output, folder.name, info["pages"])
+        ):
+            return info, output
         comic, links = await client.detail(comic)
         staging = Path(tempfile.mkdtemp(prefix=".download-", dir=self.root))
         try:
             # Bound image concurrency and retain file-backed images instead of an unbounded batch.
-            semaphore = asyncio.Semaphore(4)
+            jobs = enumerate(links)
 
-            async def download(index, link):
-                async with semaphore:
+            async def download():
+                for index, link in jobs:
                     raw = await client.picture(link)
                     await blocking((staging / f"{index:05d}.image").write_bytes, raw)
 
-            tasks = [asyncio.create_task(download(i, link)) for i, link in enumerate(links)]
+            tasks = [asyncio.create_task(download()) for _ in range(min(4, len(links)))]
             try:
                 await asyncio.gather(*tasks)
             finally:
@@ -183,13 +198,25 @@ class Library:
                     pass
             comic["tags_translated"] = self.translate(comic.get("tags", {}))
             # Keep a fingerprint rather than the configured owner password in metadata.
-            comic["owner_fingerprint"] = hashlib.sha256(owner_password.encode()).hexdigest()
-            atomic_json(staging / "info.json", comic)
-            for image in staging.glob("*.image"):
-                image.unlink()
-            if folder.exists():
-                await blocking(self.delete, comic["id"])
-            await blocking(os.replace, staging, folder)
+            comic["owner_fingerprint"] = fingerprint
+
+            def publish():
+                atomic_json(staging / "info.json", comic)
+                for image in staging.glob("*.image"):
+                    image.unlink()
+                if not folder.exists():
+                    os.replace(staging, folder)
+                    return
+                backup = staging.with_name(".previous-" + staging.name)
+                os.replace(folder, backup)
+                try:
+                    os.replace(staging, folder)
+                except OSError:
+                    os.replace(backup, folder)
+                    raise
+                shutil.rmtree(backup)
+
+            await blocking(publish)
             return comic, output
         finally:
             if staging.exists():

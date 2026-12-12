@@ -362,3 +362,54 @@ async def test_all_thumbnail_pages_are_visited_with_zero_based_index():
     assert len(links) == info["pages"] == 3
     assert any("p=1" in url for url in requests)
     assert any("p=2" in url for url in requests)
+
+
+@pytest.mark.asyncio
+async def test_cache_rebuild_and_rollback(library, monkeypatch):
+    import os
+
+    client = SimpleNamespace(
+        detail=AsyncMock(return_value=(gallery(), ["one", "two"])),
+        picture=AsyncMock(return_value=jpeg()),
+    )
+    _, path = await library.prepare(client, gallery(), "owner")
+    path.with_name("info.json").write_text("[]")
+    assert not library.listing()
+    await library.prepare(client, gallery(), "owner")
+    assert client.detail.await_count == 2
+    replace = os.replace
+
+    def fail_publish(src, dest):
+        if Path(src).name.startswith(".download-") and dest == path.parent:
+            raise OSError("locked")
+        replace(src, dest)
+
+    monkeypatch.setattr(os, "replace", fail_publish)
+    with pytest.raises(OSError, match="locked"):
+        await library.prepare(client, gallery(), "new")
+    assert valid_pdf(path, "owner", 2)
+    assert len(library.listing()) == 1
+
+
+@pytest.mark.asyncio
+async def test_poll_isolates_errors_and_skips_unsubscribed(plugin, monkeypatch):
+    module = sys.modules["astrbot_plugin_exloli.main"]
+    fake = SimpleNamespace(
+        search=AsyncMock(return_value={"comicList": [gallery(), gallery() | {"id": "122"}]})
+    )
+    monkeypatch.setattr(module, "Client", lambda cfg: fake)
+    plugin.state.value = {"targets": ["a", "b"], "seen": {"a": [], "b": []}}
+
+    async def prepare(client, comic, password):
+        if comic["id"] == "122":
+            raise OSError("gone")
+        plugin.state.value["targets"].remove("b")
+        plugin.state.value["seen"].pop("b")
+        return comic, Path("file.pdf")
+
+    plugin.library.prepare = prepare
+    plugin.library.delete = lambda gid: None
+    plugin.deliver = AsyncMock()
+    await plugin.push_once()
+    assert plugin.state.value["seen"] == {"a": ["123"]}
+    plugin.deliver.assert_awaited_once()

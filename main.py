@@ -431,6 +431,7 @@ class ExLoli(Star):
             return
         async with self.lock:
             page = await Client(cfg).search(search_url(cfg))
+            targets = [t for t in targets if t in self.state.value["targets"]]
             candidates = [c for c in page["comicList"] if 0 < c["pages"] <= cfg["max_pages"]]
             if manual and not candidates:
                 raise ValueError("没有找到符合页数限制的漫画")
@@ -444,7 +445,8 @@ class ExLoli(Star):
                 self.state.value["seen"][target] = [
                     c["id"] for c in page["comicList"] if c["id"] not in retry_ids
                 ]
-            self.state.save()
+            if baseline:
+                self.state.save()
             for comic in reversed(candidates):
                 pending = (
                     targets
@@ -453,15 +455,28 @@ class ExLoli(Star):
                         t for t in targets if comic["id"] not in self.state.value["seen"].get(t, [])
                     ]
                 )
+                pending = [t for t in pending if t in self.state.value["targets"]]
                 if not pending:
                     continue
-                info, pdf = await self.library.prepare(Client(cfg), comic, cfg["password"])
+                try:
+                    info, pdf = await self.library.prepare(Client(cfg), comic, cfg["password"])
+                except Exception:
+                    if manual:
+                        raise
+                    logger.exception("ExLoli 下载失败，跳过本条，下次重试")
+                    continue
                 all_sent = True
                 for target in pending:
+                    if target not in self.state.value["targets"]:
+                        continue
                     try:
                         await self.deliver(target, info, pdf)
+                        if target not in self.state.value["targets"]:
+                            continue
                         seen = self.state.value["seen"].setdefault(target, [])
-                        self.state.value["seen"][target] = (seen + [comic["id"]])[-2000:]
+                        self.state.value["seen"][target] = (
+                            [gid for gid in seen if gid != comic["id"]] + [comic["id"]]
+                        )[-2000:]
                         self.state.save()
                     except Exception:
                         all_sent = False
