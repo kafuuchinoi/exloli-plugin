@@ -195,7 +195,7 @@ class ExLoli(Star):
         """用户明确要求使用 ExLoli 搜漫画、翻页、查看详情或发送当前页作品时调用。每次只执行一项，插件直接回复当前会话。普通聊天或其他搜索不要调用。
 
         Args:
-            action(string): search 搜索，page 翻页，detail 详情，send 仅在用户明确要求发送指定项时使用。
+            action(string): search 搜索，page 翻页，send 发送作品（我要看第二个、发我第二本、下载第二个），detail 仅用于明确要详情、简介或链接。换一批用 page 下一页。
             value(string): search 填关键词（空串沿用默认），page 填上一页、下一页、第一页或最后一页，detail 和 send 填当前页序号如 1。
         """
         if not self.role(event) or (
@@ -219,6 +219,24 @@ class ExLoli(Star):
         elif action == "page" and value in ("第一页", "最后一页", "上一页", "下一页"):
             text = value
         elif action in ("detail", "send") and re.fullmatch(r"[1-9]|10", value):
+            # Resolve ambiguous tool choices only after AstrBot selected this tool.
+            request = re.sub(r"^@[^@\s]+\s+", "", event.get_message_str().strip())
+            request = re.sub(r"\s+", "", request)
+            if re.search(r"详情|简介|链接|网址|介绍|封面|不要发|别发", request):
+                action = "detail"
+            elif match := re.fullmatch(
+                r"(?:请|麻烦)?(?:我要看|我想看|看看|看|发我|发给我|下载|帮我下载)第?(10|[1-9一二三四五六七八九十两])(?:个|本|部|项)(?:吧|谢谢)?[。！!]*",
+                request,
+            ):
+                number = match[1].replace("两", "二")
+                value = (
+                    number if number.isdigit() else str("一二三四五六七八九十".index(number) + 1)
+                )
+                action = "send"
+            if action == "send" and not self.config.get("push_pic", False):
+                hint = "PDF 发送未开启，请机器人管理员发送 #exloli开启发送漫画 后再试。"
+                await self.say(event, hint)
+                return "已提示用户 PDF 发送未开启，未发送文件，请勿重试。"
             text = ("详情" if action == "detail" else "推送") + value
         else:
             return "请指定有效操作、翻页方向或当前页序号。"
@@ -227,15 +245,17 @@ class ExLoli(Star):
         self.active.add(task)
         try:
             await self.dispatch(event, tool_text=text)
+            return "插件已直接向当前会话回复，请勿重复调用或转述。"
         except ValueError as exc:
             await self.say(event, str(exc))
+            return "插件已向用户说明操作未完成的原因，请勿重复调用。"
         except Exception:
             logger.exception("ExLoli 模型工具执行失败")
             await self.say(event, "操作失败，请检查插件日志。")
+            return "操作失败，已通知用户，请勿重复调用。"
         finally:
             self.busy.discard(key)
             self.active.discard(task)
-        return None
 
     async def dispatch(self, event, *, tool_text=None):
         text = tool_text if tool_text is not None else event.get_message_str().strip()

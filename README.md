@@ -5,7 +5,7 @@
 
 ## 安装
 
-GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.1.1 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.1.1)。仓库的 `main` 分支仍是云崽版本。
+GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.1.3 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.1.3)。仓库的 `main` 分支仍是云崽版本。
 
 在 AstrBot「插件 → 安装插件 → 文件上传」导入 `astrbot_plugin_exloli.zip`，等待依赖安装，重载插件。手动安装时将本目录放在 `data/plugins/astrbot_plugin_exloli/`，用 AstrBot 的 Python 安装 `requirements.txt`。需要 Python >=3.11；AstrBot 本身的 Python 要求以其发布说明为准。
 
@@ -47,7 +47,7 @@ GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.co
 
 管理员确认使用须知后，可在支持工具调用的模型中启用 `exloli_gallery`。如果使用工具白名单，请将它加入当前人格的可用工具。配置项 `enable_llm_tool` 默认开启，关闭后拒绝模型调用，手动指令仍可使用。
 
-在同一会话中依次说“用 ExLoli 搜索 touhou”“看下一页”“查看第 2 部详情”“把第 2 部发到这里”。模型搜索直接沿用默认筛选，共享手动搜索的当前页。发送遵循插件的 PDF 开关。搜索卡片默认显示清晰封面，群聊成员可见。
+在同一会话中依次说“用 ExLoli 搜索 touhou”“看下一页”“查看第 2 部详情”“把第 2 部发到这里”。模型搜索直接沿用默认筛选，共享手动搜索的当前页。模型已选中工具后，“我要看第二个”按发送作品处理，“第二个的链接”仅显示详情。发送 PDF 需管理员先开启“消息附带PDF文件”，关闭时工具提示且不扣次数。搜索卡片默认显示清晰封面，群聊成员可见。
 
 工具只接受 search、page、detail、send。不能修改设置、确认须知、管理订阅、删除文件或指定其他接收者。模型由当前提供商运行，是否调用取决于模型和工具配置。
 

@@ -586,7 +586,8 @@ async def test_model_search_and_send(plugin):
     event = Event("帮我搜索")
     plugin.config["quick_search"] = False
     plugin.search = AsyncMock()
-    assert await plugin.exloli_gallery(event, "search", "two words") is None
+    assert await plugin.exloli_gallery(event, "search", "two words")
+    plugin.config["push_pic"] = True
     assert parse_qs(urlparse(plugin.search.await_args.args[1]).query)["f_search"] == ["two words"]
     plugin.remember(plugin.sessions, plugin.key(event), {"comicList": [gallery()]}, 3600)
     await plugin.exloli_gallery(event, "detail", "1")
@@ -636,6 +637,7 @@ async def test_member_search_ai_shared_cooldown(plugin):
 async def test_member_quota_persistence(plugin):
     plugin.config.update(group_access=True, allow_members=True, member_ai=True)
     plugin.config["daily_downloads"] = 1
+    plugin.config["push_pic"] = True
     plugin.prepare_send = AsyncMock(side_effect=[ValueError("失败"), None])
     for origin in ("qq:GroupMessage:1", "qq:GroupMessage:2"):
         e = Event("#exloli推送1", admin=False, origin=origin)
@@ -729,3 +731,29 @@ async def test_missing_pdf_no_caption(plugin, tmp_path):
     with pytest.raises(ValueError, match="PDF"):
         await plugin.deliver("target", gallery(), tmp_path / "123.pdf")
     plugin.context.send_message.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["我要看第二个", "@灵梦 我要看第二个", "下载第2本"])
+async def test_ai_read_second(plugin, text):
+    event = Event(text)
+    plugin.config["push_pic"] = True
+    second = gallery() | {"id": "456"}
+    plugin.remember(plugin.sessions, plugin.key(event), {"comicList": [gallery(), second]}, 3600)
+    plugin.prepare_send = AsyncMock()
+    assert await plugin.exloli_gallery(event, "detail", "2")
+    plugin.prepare_send.assert_awaited_once_with(second, [event.unified_msg_origin])
+
+
+@pytest.mark.asyncio
+async def test_ai_disabled_pdf_and_link_only(plugin):
+    event = Event("我要看第二个")
+    plugin.prepare_send = AsyncMock()
+    plugin.remember(plugin.sessions, plugin.key(event), {"comicList": [gallery(), gallery()]}, 3600)
+    await plugin.exloli_gallery(event, "detail", "2")
+    assert "未开启" in event.sent[-1]
+    plugin.config["push_pic"] = True
+    event.text = "我要看第二个的链接"
+    await plugin.exloli_gallery(event, "send", "2")
+    assert gallery()["link"] in event.sent[-1]
+    plugin.prepare_send.assert_not_awaited()
