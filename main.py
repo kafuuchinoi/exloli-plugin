@@ -13,27 +13,13 @@ from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.star import Context, Star, StarTools
 
 from .client import CATEGORIES, Client, search_url
+from .guide import CARD, reference
 from .storage import Library, State, blocking
 
 AGREE = "我已完整阅读并承诺遵守《插件使用须知》全部条款"
 CATEGORY_PROMPT = "选择分类：默认 / 全选 / 逗号分隔序号\n" + "\n".join(
     f"{i}. {k}" for i, k in enumerate(CATEGORIES, 1)
 )
-HELP = """ExLoli（AstrBot 管理员使用）
-#exloli搜索 [关键词]：交互选择分类、星级和站点
-#exloli上一页 / 下一页 / 第一页 / 最后一页
-#exloli推送1：下载并发送当前搜索第1项
-#exloli推送：向订阅窗口发送最新一项
-#exloli开启推送 / 关闭推送：管理当前会话订阅
-#exloli本地漫画 [页码]
-#exloli推送本地漫画1 / 推送所有本地漫画
-#exloli删除本地漫画1,2 / 删除全部本地漫画
-#exloli开启/关闭发送漫画、保存漫画
-#exloli查看推送标签 / 开启推送标签6 / 关闭推送标签6
-#exloli设置推送关键词 关键词1,关键词2
-#exloli设置最低星级4 / 设置最大页码50 / 设置表站 / 设置里站
-账号、代理、PDF拥有者密码请在插件配置面板设置。
-搜索和本地编号仅在当前列表中有效。PDF打开密码为画廊编号。"""
 
 
 class ExLoli(Star):
@@ -143,8 +129,15 @@ class ExLoli(Star):
             await self.say(event, "已记录使用须知确认")
             return
         text = re.sub(r"^[#/]?exloli", "", text).strip()
-        if text == "帮助":
-            await self.say(event, HELP)
+        if text in {"", "帮助", "文字帮助"}:
+            if text != "文字帮助" and CARD.is_file():
+                try:
+                    image = Comp.Image.fromFileSystem(str(CARD))
+                    if await event.send(event.chain_result([image])) is not False:
+                        return
+                except Exception:
+                    logger.warning("帮助图片发送失败，改用文字", exc_info=True)
+            await self.say(event, reference())
             return
         if not self.settings()["accepted_terms"]:
             await self.say(event, "请阅读插件目录 DISCLAIMER.md；由管理员发送：" + AGREE)

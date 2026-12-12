@@ -5,7 +5,7 @@
 
 ## 安装
 
-GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.0.2 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.0.2)。仓库的 `main` 分支仍是云崽版本。
+GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.0.3 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.0.3)。仓库的 `main` 分支仍是云崽版本。
 
 在 AstrBot「插件 → 安装插件 → 文件上传」导入 `astrbot_plugin_exloli.zip`，等待依赖安装，重载插件。手动安装时将本目录放在 `data/plugins/astrbot_plugin_exloli/`，用 AstrBot 的 Python 安装 `requirements.txt`。需要 Python >=3.11；AstrBot 本身的 Python 要求以其发布说明为准。
 
@@ -61,7 +61,9 @@ OneBot V11搜索结果合并转发；其他平台使用文字分组。发送漫�
 ## 与原版的差异
 
 - 云崽/Redis/锅巴依赖替换为 AstrBot 配置与插件数据目录。
-- 帮助和本地目录改为文字，避免依赖云崽 Puppeteer 模板。
+- 发送 `#exloli` 或 `#exloli帮助` 查看随包图片，发送 `#exloli文字帮助` 获取可复制指令。本地目录使用文字。修改 guide.py 后可在安装微软雅黑的电脑上运行 python guide.py 重新排版。
+
+![指令手册](help.png)
 - 使用本分支的带关键词交互搜索修复；默认选项真正继承插件设置。
 - 分类数组与分类位掩码统一，修复按错误下标删除分类；所有分页和本地操作检查管理员权限。
 - 自动推送首次建立基线、按会话确认发送状态；原版先更新全局时间戳可能漏发。

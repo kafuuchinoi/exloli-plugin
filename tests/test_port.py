@@ -413,3 +413,24 @@ async def test_poll_isolates_errors_and_skips_unsubscribed(plugin, monkeypatch):
     await plugin.push_once()
     assert plugin.state.value["seen"] == {"a": ["123"]}
     plugin.deliver.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_help_card_and_text(plugin):
+    plugin.config["accepted_terms"] = False
+    event = Event("#exloli帮助")
+    await plugin.command(event)
+    with Image.open(event.sent[0][0]) as card:
+        card.verify()
+    event = Event("/exloli文字帮助")
+    await plugin.command(event)
+    assert "#exloli推送1" in event.sent[0]
+    assert "#exloli关闭保存漫画" in event.sent[0]
+
+
+@pytest.mark.asyncio
+async def test_help_fallback(plugin):
+    event = Event("#exloli")
+    event.send = AsyncMock(side_effect=[OSError("image unavailable"), None])
+    await plugin.command(event)
+    assert "#exloli搜索 星空" in event.send.await_args.args[0]
