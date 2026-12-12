@@ -131,6 +131,13 @@
     "description": "PDF拥有者密码",
     "default": "114514"
   },
+  "cover_blur": {
+    "type": "int",
+    "description": "推送封面模糊度",
+    "hint": "仅影响推送简介封面。0 为清晰原图，10 为原有模糊度，数值越大越模糊。群聊中所有人可见。",
+    "slider": {"min": 0, "max": 50, "step": 1},
+    "default": 10
+  },
   "push_pic": {
     "type": "bool",
     "description": "消息附带PDF文件",

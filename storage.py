@@ -80,9 +80,13 @@ def valid_pdf(path, password, pages=None):
         return False
 
 
-def blur(raw):
+def blur(raw, radius=10):
     with Image.open(BytesIO(raw)) as image:
-        image = image.convert("RGB").filter(ImageFilter.GaussianBlur(10))
+        if image.width * image.height > 12000000:
+            raise ValueError("封面尺寸过大")
+        image = image.convert("RGB")
+        if radius:
+            image = image.filter(ImageFilter.GaussianBlur(radius))
         out = BytesIO()
         image.save(out, "JPEG")
         return out.getvalue()
@@ -190,12 +194,6 @@ class Library:
                 valid_pdf, staging / output.name, str(comic["id"]), comic["pages"]
             ):
                 raise ValueError("PDF 完整性校验失败")
-            if comic.get("cover"):
-                try:
-                    raw = await client.image(comic["cover"])
-                    await blocking((staging / "cover.jpg").write_bytes, await blocking(blur, raw))
-                except http_error_types():
-                    pass
             comic["tags_translated"] = self.translate(comic.get("tags", {}))
             # Keep a fingerprint rather than the configured owner password in metadata.
             comic["owner_fingerprint"] = fingerprint
@@ -221,9 +219,3 @@ class Library:
         finally:
             if staging.exists():
                 await blocking(shutil.rmtree, staging)
-
-
-def http_error_types():
-    import httpx
-
-    return (httpx.HTTPError, OSError, ValueError)

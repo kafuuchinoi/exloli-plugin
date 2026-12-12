@@ -717,6 +717,7 @@ async def test_pdf_caption(plugin, tmp_path, attach):
     assert len(calls) == 1 + int(attach)
     caption = calls[0].args[1][0].text
     assert "private-owner" not in caption
+    assert "文件名中的数字" not in caption
     if attach:
         assert "漫画 ID：123" in caption and "PDF 打开密码：123" in caption
         assert calls[1].args[1][0].name == "123.pdf"
@@ -757,3 +758,33 @@ async def test_ai_disabled_pdf_and_link_only(plugin):
     await plugin.exloli_gallery(event, "send", "2")
     assert gallery()["link"] in event.sent[-1]
     plugin.prepare_send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_delivery_blur_slider(plugin, monkeypatch):
+    module = sys.modules["astrbot_plugin_exloli.main"]
+    module.Comp.Image.fromBytes = lambda data: data
+    buf = BytesIO()
+    source = Image.new("RGB", (120, 120), "white")
+    source.paste("black", (0, 0, 60, 120))
+    source.save(buf, "PNG")
+    client = SimpleNamespace(image=AsyncMock(return_value=buf.getvalue()))
+    monkeypatch.setattr(module, "Client", lambda cfg: client)
+    item = gallery() | {"cover": "https://example.org/cover"}
+    folder = plugin.library.folder("123")
+    folder.mkdir()
+    pixels = []
+    for radius in [0, 10, 50]:
+        plugin.config["cover_blur"] = radius
+        data = await plugin.delivery_cover(item, plugin.settings())
+        pixels.append(Image.open(BytesIO(data)).getpixel((50, 50))[0])
+        if not radius:
+            assert not list(folder.iterdir())
+    assert pixels[0] < pixels[1] < pixels[2]
+    assert await plugin.delivery_cover(item, plugin.settings()) == str(folder / "cover-50.jpg")
+    assert client.image.await_count == 3
+    plugin.config["cover_blur"] = 10
+    assert await plugin.delivery_cover(item, plugin.settings()) == str(folder / "cover.jpg")
+    plugin.config["cover_blur"] = 51
+    with pytest.raises(ValueError):
+        plugin.settings()

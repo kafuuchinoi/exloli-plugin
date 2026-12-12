@@ -17,7 +17,7 @@ from astrbot.api.star import Context, Star, StarTools
 from .client import CATEGORIES, Client, search_url
 from .guide import CARD, reference
 from .results import normalize_cover, render_results
-from .storage import Library, State, blocking
+from .storage import Library, State, blocking, blur
 
 AGREE = "我已完整阅读并承诺遵守《插件使用须知》全部条款"
 CATEGORY_PROMPT = "选择分类：默认 / 全选 / 逗号分隔序号\n" + "\n".join(
@@ -62,6 +62,9 @@ class ExLoli(Star):
         for field in ("search_cooldown", "daily_downloads"):
             if type(cfg.get(field, 0)) is not int or cfg.get(field, 0) < 0:
                 raise ValueError("冷却和每日次数必须为非负整数")
+        radius = cfg.get("cover_blur", 10)
+        if type(radius) is not int or not 0 <= radius <= 50:
+            raise ValueError("推送封面模糊度应为 0–50")
         return cfg
 
     async def initialize(self):
@@ -619,12 +622,41 @@ class ExLoli(Star):
             3600,
         )
 
+    async def delivery_cover(self, comic, cfg):
+        radius = cfg.get("cover_blur", 10)
+        folder = self.library.folder(comic["id"])
+        # Legacy cover.jpg was always blurred with radius 10.
+        path = folder / ("cover.jpg" if radius == 10 else f"cover-{radius}.jpg")
+        if radius and path.is_file() and not path.is_symlink():
+            return Comp.Image.fromFileSystem(str(path))
+        url = comic.get("cover")
+        if not url:
+            return None
+        try:
+            raw = await asyncio.wait_for(Client(cfg).image(url, limit=2 * 1024 * 1024), 12)
+            data = await blocking(blur, raw, radius)
+        except Exception as exc:
+            logger.warning(f"推送封面生成失败 {type(exc).__name__}，跳过封面")
+            return None
+        if radius and folder.is_dir():
+            tmp = path.with_suffix(".tmp")
+            try:
+                if not tmp.is_symlink():
+                    await blocking(tmp.write_bytes, data)
+                    tmp.replace(path)
+                    for old in folder.glob("cover-*.jpg"):
+                        if old != path and re.fullmatch(r"cover-[0-9]+[.]jpg", old.name):
+                            old.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("无法缓存推送封面，使用内存图片")
+        return Comp.Image.fromBytes(data)
+
     async def deliver(self, origin, comic, pdf):
         cfg = self.settings()
         chain = []
-        cover = self.library.folder(comic["id"]) / "cover.jpg"
-        if cover.exists():
-            chain.append(Comp.Image.fromFileSystem(str(cover)))
+        cover = await self.delivery_cover(comic, cfg)
+        if cover is not None:
+            chain.append(cover)
         tags = comic.get("tags_translated", comic.get("tags", {}))
         lines = [comic["title"], f"页数：{comic['pages']}"]
         if cfg["push_pic"]:
@@ -634,7 +666,6 @@ class ExLoli(Star):
                 [
                     f"📖 漫画 ID：{comic['id']}",
                     f"🔑 PDF 打开密码：{comic['id']}",
-                    "💡 密码就是文件名中的数字。",
                 ]
             )
         lines.append(comic["link"])
