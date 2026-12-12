@@ -25,6 +25,18 @@
       }
     }
   },
+  "search_covers": {
+    "type": "bool",
+    "description": "搜索卡片显示封面",
+    "hint": "默认显示清晰缩略图。关闭后不请求封面，适用于群聊。",
+    "default": true
+  },
+  "results_per_page": {
+    "type": "int",
+    "description": "搜索卡片每页作品数（1–10）",
+    "hint": "每页发送一张含原始封面缩略图的图片。可关闭封面显示。",
+    "default": 5
+  },
   "quick_search": {
     "type": "bool",
     "description": "普通搜索直接使用默认设置",

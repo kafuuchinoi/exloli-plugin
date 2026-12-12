@@ -90,7 +90,7 @@ def parse_page(html: str, url: str) -> dict:
         text = row.get_text(" ", strip=True)
         pages = re.search(r"(\d+)\s+pages?", text)
         posted = row.select_one("[id^=posted_]")
-        image = row.select_one("img")
+        image = row.select_one("img[data-src], .glthumb img, .gl3t img") or row.select_one("img")
         rating = row.select_one(".ir")
         star = 0
         if rating:
@@ -200,7 +200,7 @@ class Client:
             raise ValueError("图片页面数量与画廊页数不符，拒绝生成缺页 PDF")
         return gallery, links
 
-    async def image(self, url: str) -> bytes:
+    async def image(self, url: str, *, limit=32 * 1024 * 1024) -> bytes:
         # CDN requests deliberately receive no account cookies.
         parsed = urlparse(url)
         if (
@@ -221,8 +221,8 @@ class Client:
                 data = bytearray()
                 async for chunk in response.aiter_bytes():
                     data.extend(chunk)
-                    if len(data) > 32 * 1024 * 1024:
-                        raise ValueError("单张图片超过 32 MiB")
+                    if len(data) > limit:
+                        raise ValueError("单张图片超过大小限制")
                 return bytes(data)
 
     async def picture(self, page: str) -> bytes:

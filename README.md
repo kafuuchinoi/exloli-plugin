@@ -5,7 +5,7 @@
 
 ## 安装
 
-GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.0.5 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.0.5)。仓库的 `main` 分支仍是云崽版本。
+GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.0.6 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.0.6)。仓库的 `main` 分支仍是云崽版本。
 
 在 AstrBot「插件 → 安装插件 → 文件上传」导入 `astrbot_plugin_exloli.zip`，等待依赖安装，重载插件。手动安装时将本目录放在 `data/plugins/astrbot_plugin_exloli/`，用 AstrBot 的 Python 安装 `requirements.txt`。需要 Python >=3.11；AstrBot 本身的 Python 要求以其发布说明为准。
 
@@ -58,7 +58,7 @@ GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.co
 
 文件保存在 `data/plugin_data/astrbot_plugin_exloli/comics/<画廊编号>/`。PDF缓存按画廊链接、打开密码、拥有者密码指纹和页数校验后复用。图片缺失、数量不符或文件校验失败时不发送缺页PDF。下载过程使用临时目录；本地删除、下载、发送持有同一把任务锁。封面只保存模糊版本。文件没有每日自动清理或容量淘汰；开启保留后使用删除命令维护空间。
 
-OneBot V11搜索结果合并转发；其他平台使用文字分组。发送漫画采用 AstrBot 标准 File 组件，实际文件支持取决于适配器。AstrBot与NapCat等协议端分开部署时，需要共享文件路径，或正确配置 AstrBot 的文件回调地址；本插件不会自动复制文件到远端协议端。
+搜索每页一张图，默认 5 部，可用 results_per_page 设置 1–10。封面直接显示，未打码，发送前请注意会话范围。封面仅在内存缓存，容量 16 MiB。图片发送失败时回退一条文字。发送 `#exloli详情1` 查看当前页第一部的完整标题和链接。内置 Noto Sans SC 字体，许可见 OFL.txt。发送漫画采用 AstrBot 标准 File 组件，实际文件支持取决于适配器。AstrBot与NapCat等协议端分开部署时，需要共享文件路径，或正确配置 AstrBot 的文件回调地址；本插件不会自动复制文件到远端协议端。
 
 ## 与原版的差异
 

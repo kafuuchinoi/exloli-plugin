@@ -467,3 +467,52 @@ async def test_quick_legacy_and_opt_out(plugin):
     await plugin.command(event)
     assert "分类" in event.sent[-1]
     plugin.search.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_cards_cache_navigation_and_index(plugin, monkeypatch):
+    module = sys.modules["astrbot_plugin_exloli.main"]
+    module.Comp.Image.fromBytes = lambda data: data
+    items = [
+        gallery() | dict(id=str(i), title=f"作品{i}", cover=f"https://cdn.example/{i}")
+        for i in range(7)
+    ]
+    client = SimpleNamespace(
+        search=AsyncMock(return_value={"comicList": items}), image=AsyncMock(return_value=jpeg())
+    )
+    monkeypatch.setattr(module, "Client", lambda cfg: client)
+    event = Event("#exloli搜索 sky")
+    await plugin.command(event)
+    assert len(event.sent) == 1
+    with Image.open(BytesIO(event.sent[0][0])) as card:
+        assert card.width == 1080
+        assert min(card.getpixel((128, 417))) > 245
+    assert client.image.await_count == 5
+    event.text = "#exloli下一页"
+    await plugin.command(event)
+    event.text = "#exloli详情1"
+    await plugin.command(event)
+    assert "作品5" in event.sent[-1]
+    plugin.prepare_send = AsyncMock()
+    event.text = "#exloli推送1"
+    await plugin.command(event)
+    assert plugin.prepare_send.await_args.args[0]["id"] == "5"
+    event.text = "#exloli上一页"
+    await plugin.command(event)
+    assert client.image.await_count == 7
+    client.search.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_card_fallback(plugin, monkeypatch):
+    module = sys.modules["astrbot_plugin_exloli.main"]
+    module.Comp.Image.fromBytes = lambda data: data
+    client = SimpleNamespace(image=AsyncMock(side_effect=OSError()))
+    monkeypatch.setattr(module, "Client", lambda cfg: client)
+    event = Event("#exloli搜索")
+    event.send = AsyncMock(side_effect=[False, None])
+    await plugin.show_page(
+        event, {"comicList": [gallery() | {"cover": "https://example.org/test"}]}, 0, 5
+    )
+    assert event.send.await_args_list[0].args[0][0].startswith(b"\xff\xd8")
+    assert "1. test" in event.send.await_args.args[0]

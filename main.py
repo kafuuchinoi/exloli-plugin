@@ -14,6 +14,7 @@ from astrbot.api.star import Context, Star, StarTools
 
 from .client import CATEGORIES, Client, search_url
 from .guide import CARD, reference
+from .results import render_results
 from .storage import Library, State, blocking
 
 AGREE = "我已完整阅读并承诺遵守《插件使用须知》全部条款"
@@ -30,6 +31,8 @@ class ExLoli(Star):
         self.state = State(self.root / "state.json")
         self.library = Library(self.root / "comics", Path(__file__).parent / "tags.json")
         self.sessions = {}
+        self.covers = {}
+        self.cover_slots = asyncio.Semaphore(4)
         self.wizards = {}
         self.local_views = {}
         self.busy = set()
@@ -51,6 +54,8 @@ class ExLoli(Star):
             raise ValueError("星级应为0–5，最大页数应为1–2000")
         if not 60 <= int(cfg["poll_seconds"]) <= 86400:
             raise ValueError("轮询间隔应为60–86400秒")
+        if not 1 <= cfg.get("results_per_page", 5) <= 10:
+            raise ValueError("每页搜索结果数量应为1–10")
         return cfg
 
     async def initialize(self):
@@ -164,9 +169,34 @@ class ExLoli(Star):
             direction = {"上一页": "prev", "下一页": "next", "第一页": "first", "最后一页": "last"}[
                 text
             ]
-            if not page or not page.get(direction):
-                raise ValueError("没有有效搜索记录，或当前页没有该方向的链接")
-            await self.search(event, page[direction])
+            if not page:
+                raise ValueError("请先搜索")
+            source, offset, size = page["source"], page["offset"], page["size"]
+            count = len(source["comicList"])
+            target = {
+                "prev": offset - size,
+                "next": offset + size,
+                "first": 0,
+                "last": (count - 1) // size * size,
+            }[direction]
+            if direction in ("first", "last") and source.get(direction):
+                await self.search(event, source[direction], last=direction == "last")
+            elif 0 <= target < count and target != offset:
+                await self.show_page(event, source, target, size)
+            elif source.get(direction):
+                await self.search(event, source[direction], last=direction == "prev")
+            else:
+                raise ValueError("当前页没有该方向的结果")
+        elif match := re.fullmatch(r"详情\s*(\d+)", text):
+            page = self.get(self.sessions, key)
+            index = int(match[1])
+            if not page or not 1 <= index <= len(page["comicList"]):
+                raise ValueError("请指定当前页有效序号")
+            item = page["comicList"][index - 1]
+            await self.say(
+                event,
+                f"{item['title']}\n{item['pages']} 页 · {item.get('posted', '')}\n{item['link']}",
+            )
         elif text in {"开启推送", "关闭推送"}:
             target = str(event.unified_msg_origin)
             targets = self.state.value["targets"]
@@ -349,31 +379,65 @@ class ExLoli(Star):
             self.busy.discard(key)
             self.active.discard(task)
 
-    async def search(self, event, url):
+    async def search(self, event, url, *, last=False):
         page = await Client(self.settings()).search(url)
-        nodes = [
-            Comp.Node(
-                uin=str(event.get_self_id()),
-                name="ExLoli 搜索",
-                content=[
-                    Comp.Plain(
-                        f"{i + 1}. {c['title']}\n页数：{c['pages']}\n{c['posted']}\n{c['link']}"
-                    )
-                ],
-            )
-            for i, c in enumerate(page["comicList"])
-        ]
-        if nodes:
-            if event.get_platform_name() == "aiocqhttp":
-                await event.send(event.chain_result([Comp.Nodes(nodes)]))
-            else:
-                for start in range(0, len(nodes), 5):
-                    await self.say(
-                        event, "\n\n".join(n.content[0].text for n in nodes[start : start + 5])
-                    )
-            self.remember(self.sessions, self.key(event), page, 3600)
-        else:
+        if not page["comicList"]:
             await self.say(event, "没有搜索结果（或页面布局/账号权限不匹配）")
+            return
+        size = self.settings().get("results_per_page", 5)
+        offset = (len(page["comicList"]) - 1) // size * size if last else 0
+        await self.show_page(event, page, offset, size)
+
+    async def cover_bytes(self, client, url):
+        if not url:
+            return None
+        if url in self.covers:
+            return self.covers[url]
+        try:
+            async with self.cover_slots:
+                raw = await asyncio.wait_for(client.image(url, limit=2 * 1024 * 1024), 8)
+        except Exception:
+            return None
+        if raw:
+            while self.covers and sum(map(len, self.covers.values())) + len(raw) > 16 * 1024 * 1024:
+                self.covers.pop(next(iter(self.covers)))
+            self.covers[url] = raw
+        return raw
+
+    async def show_page(self, event, page, offset, size):
+        items = page["comicList"][offset : offset + size]
+        cfg = self.settings()
+        try:
+            client = Client(cfg)
+            covers = await asyncio.gather(
+                *(
+                    self.cover_bytes(
+                        client, c.get("cover") if cfg.get("search_covers", True) else None
+                    )
+                    for c in items
+                )
+            )
+            data = await blocking(
+                render_results,
+                items,
+                covers,
+                offset > 0 or page.get("prev"),
+                offset + size < len(page["comicList"]) or page.get("next"),
+            )
+            if await event.send(event.chain_result([Comp.Image.fromBytes(data)])) is False:
+                raise ValueError("图片发送失败")
+        except Exception:
+            logger.warning("搜索卡片发送失败，改用文字", exc_info=True)
+            lines = [f"{i}. {c['title'][:60]}" for i, c in enumerate(items, 1)]
+            await self.say(
+                event, "\n".join(lines + ["#exloli详情1 / #exloli推送1 / #exloli下一页"])
+            )
+        self.remember(
+            self.sessions,
+            self.key(event),
+            dict(source=page, offset=offset, size=size, comicList=items),
+            3600,
+        )
 
     async def deliver(self, origin, comic, pdf):
         cfg = self.settings()
