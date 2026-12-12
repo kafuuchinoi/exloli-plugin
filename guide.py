@@ -47,7 +47,7 @@ NOTE = "PDF 打开密码是画廊编号，与列表序号不同。"
 
 
 def reference():
-    lines = ["ExLoli  ·  管理员指令", "每次发送一条，例如 #exloli搜索 星空", TIP]
+    lines = ["ExLoli  ·  幻想乡指令录  |  管理员专用", "每次发送一条，例如 #exloli搜索 星空", TIP]
     for title, rows in GROUPS:
         lines.append(f"\n【{title}】")
         for commands, hint in rows:
@@ -63,8 +63,8 @@ def render(regular="msyh.ttc", bold="msyhbd.ttc"):
     from PIL import Image, ImageDraw, ImageFont
 
     font = lru_cache(None)(ImageFont.truetype)
-    ink, muted, paper = "#20244c", "#545d7a", "#f2f3fa"
-    canvas = Image.new("RGB", (1200, 2040), paper)
+    ink, muted, paper = "#36201f", "#664b43", "#f6e6cb"
+    canvas = Image.new("RGB", (1200, 2400), paper)
     d = ImageDraw.Draw(canvas)
 
     def label(x, y, line, size, color, strong=False, anchor="lm"):
@@ -72,33 +72,36 @@ def render(regular="msyh.ttc", bold="msyhbd.ttc"):
         d.text((x, y), line, font=f, fill=color, anchor=anchor)
         return d.textlength(line, font=f)
 
-    d.rectangle((0, 0, 1200, 310), ink)
-    for radius in (150, 196, 242):
-        d.ellipse(
-            (1010 - radius, 114 - radius, 1010 + radius, 114 + radius), outline="#414571", width=2
-        )
-    for x, y, r, c in [
-        (965, 97, 60, "#b8acf9"),
-        (1078, 159, 28, "#74dfcc"),
-        (859, 49, 9, "#ffce86"),
-        (1124, 47, 7, "white"),
-    ]:
-        d.ellipse((x - r, y - r, x + r, y + r), c)
-    label(64, 51, "EXLOLI     /     ASTRBOT     +     管理员专用", 26, "#a8eadd", True)
-    label(60, 133, "指令手册", 68, "white", True)
-    label(64, 222, "每条指令前加  #exloli     例如  #exloli搜索 星空", 34, "white")
-    y = 276
+    red, gold, cream = "#a61d21", "#c49854", "#fffbef"
+    with Image.open(CARD.with_name("shrine.png")) as banner:
+        canvas.paste(banner.resize((1200, 400), Image.Resampling.LANCZOS), (0, 0))
+    label(50, 75, "EXLOLI    ◆    ASTRBOT", 28, red, True)
+    d.text(
+        (42, 145),
+        "幻想乡指令录",
+        font=font("simkai.ttf", 77),
+        fill=ink,
+        stroke_width=1,
+        anchor="lm",
+    )
+    d.line((50, 203, 484, 203), gold, 3)
+    label(50, 249, "博丽神社  /  管理员专用", 32, red, True)
+    d.rectangle((0, 400, 1200, 478), red)
+    label(600, 438, "每条指令前加  #exloli     ◆     例如  #exloli搜索 星空", 33, cream, True, "mm")
+    y = 500
     for i, (title, rows) in enumerate(GROUPS):
-        color = ("#6353bd", "#08796e", "#ae5036", "#4260ac")[i]
         bottom = y + 106 + len(rows) * 64
-        d.rounded_rectangle((40, y, 1160, bottom), 30, "white")
-        d.rounded_rectangle((72, y + 24, 140, y + 76), 14, color)
-        label(106, y + 49, f"0{i + 1}", 27, "white", True, "mm")
-        label(162, y + 48, title, 38, ink, True)
+        d.rectangle((36, y, 1164, bottom), cream, outline=gold, width=2)
+        d.polygon([(36, y), (466, y), (424, y + 80), (36, y + 80)], red)
+        d.rectangle((56, y + 10, 118, y + 70), outline="#f5cf91", width=2)
+        label(87, y + 39, "壹贰叁肆"[i], 36, cream, True, "mm")
+        label(148, y + 38, title, 38, cream, True)
+        d.line((476, y + 40, 912, y + 40), gold, 2)
+        label(1130, y + 39, f"STAGE   0{i + 1}   ◆", 25, red, True, "rm")
         for j, (cmd, hint) in enumerate(rows):
             cy = y + 119 + j * 64
             if j:
-                d.line((76, cy - 32, 1124, cy - 32), "#e4e7f1", 2)
+                d.line((76, cy - 32, 1124, cy - 32), "#e7d4b8", 2)
             a = label(76, cy, cmd, 32, ink, True)
             b = label(
                 1124, cy, hint, 29, "#b43140" if cmd.startswith("删除全部") else muted, False, "rm"
@@ -107,7 +110,9 @@ def render(regular="msyh.ttc", bold="msyhbd.ttc"):
         y = bottom + 20
     label(64, y + 24, TIP, 29, ink)
     label(64, y + 73, NOTE, 29, ink)
-    label(64, y + 133, "#exloli文字帮助   ·   获取可复制的完整指令", 30, "#5647aa", True)
+    label(64, y + 133, "#exloli文字帮助   ·   获取可复制的完整指令", 30, "#a61d21", True)
+    d.text((1110, y + 76), "☯", red, font=font("seguisym.ttf", 118), anchor="rm")
+    d.rectangle((0, y + 178, 1200, y + 190), red)
     canvas.crop((0, 0, 1200, y + 190)).save(CARD, optimize=True)
 
 
