@@ -538,3 +538,33 @@ async def test_css_detail_cover():
         return_value="""<div id="gd1"><div style="background:transparent url(https://ehgt.org/w/cover.webp) 0 0 no-repeat"></div></div>"""
     )
     assert await client.detail_cover(gallery()["link"]) == "https://ehgt.org/w/cover.webp"
+
+
+@pytest.mark.asyncio
+async def test_search_retry_connect_error(monkeypatch):
+    sleep = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    attempts = []
+
+    def handler(req):
+        attempts.append(req.url)
+        if len(attempts) == 1:
+            raise httpx.ConnectError("connection lost", request=req)
+        if len(attempts) == 2:
+            return httpx.Response(503)
+        return httpx.Response(200, text='<a href="/g/123/abc/"><div class="glink">ok</div></a>')
+
+    result = await Client(defaults(), httpx.MockTransport(handler)).search("https://e-hentai.org/")
+    assert result["comicList"][0]["id"] == "123"
+    assert len(attempts) == 3 and len(set(attempts)) == 1
+    assert [c.args[0] for c in sleep.await_args_list] == [1, 2]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status, count", [(403, 1), (429, 1), (504, 3)])
+async def test_page_retry_budget(monkeypatch, status, count):
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    handler = AsyncMock(return_value=httpx.Response(status))
+    with pytest.raises(httpx.HTTPStatusError):
+        await Client(defaults(), httpx.MockTransport(handler)).html("https://e-hentai.org/")
+    assert handler.await_count == count

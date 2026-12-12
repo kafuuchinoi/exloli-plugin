@@ -158,6 +158,18 @@ class Client:
 
     async def html(self, url: str) -> str:
         site_url(url)
+        for attempt in range(3):
+            try:
+                return await self._html_once(url)
+            except httpx.HTTPStatusError as error:
+                if attempt == 2 or error.response.status_code not in {408, 502, 503, 504}:
+                    raise
+            except (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError):
+                if attempt == 2:
+                    raise
+            await asyncio.sleep(2**attempt)
+
+    async def _html_once(self, url: str) -> str:
         async with self.session(url) as http:
             response = await http.get(url)
             response.raise_for_status()
@@ -254,7 +266,9 @@ class Client:
     async def picture(self, page: str) -> bytes:
         for attempt in range(3):
             try:
-                soup = BeautifulSoup(await self.html(page), "html.parser")
+                # This loop already retries both the image page and the binary request.
+                site_url(page)
+                soup = BeautifulSoup(await self._html_once(page), "html.parser")
                 image = soup.select_one("img#img")
                 if not image or not image.get("src"):
                     raise ValueError("图片页面未返回原图")
