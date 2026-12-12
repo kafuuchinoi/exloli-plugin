@@ -1,4 +1,46 @@
 {
+  "group_access": {
+    "type": "bool",
+    "description": "启用群聊分级权限",
+    "hint": "默认关闭，仅机器人管理员可用。开启后允许 OneBot 群主和群管理员使用，普通群员另开下方开关。",
+    "default": false
+  },
+  "allow_members": {
+    "type": "bool",
+    "description": "允许普通群员使用",
+    "default": false,
+    "hint": "关闭后仅群主、群管理员及机器人管理员可用。"
+  },
+  "member_ai": {
+    "type": "bool",
+    "description": "允许群成员使用 AI 工具",
+    "default": false,
+    "hint": "包含群主和群管理员，受模型调用总开关限制。"
+  },
+  "group_allowlist": {
+    "type": "list",
+    "description": "群白名单",
+    "default": [],
+    "hint": "每项填写一个群号，留空不限。"
+  },
+  "group_blocklist": {
+    "type": "list",
+    "description": "群黑名单",
+    "default": [],
+    "hint": "优先于白名单，同时暂停该群订阅。"
+  },
+  "search_cooldown": {
+    "type": "int",
+    "description": "每人搜索冷却秒数",
+    "default": 10,
+    "hint": "0 不限制。手动与 AI 共用，翻页不计。"
+  },
+  "daily_downloads": {
+    "type": "int",
+    "description": "每人每日获取次数",
+    "default": 5,
+    "hint": "0 不限制。按服务器日期统计成功的指定项推送，跨群共用。"
+  },
   "accepted_terms": {
     "type": "bool",
     "description": "已阅读并确认随附的使用须知",
@@ -39,7 +81,7 @@
   },
   "enable_llm_tool": {
     "type": "bool",
-    "description": "允许管理员通过模型调用 ExLoli",
+    "description": "模型调用总开关",
     "hint": "支持自然语言搜索、翻页、查看详情和发送当前页指定作品。关闭后仍可使用手动指令。",
     "default": true
   },

@@ -5,11 +5,23 @@
 
 ## 安装
 
-GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.0.9 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.0.9)。仓库的 `main` 分支仍是云崽版本。
+GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.1.0 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.1.0)。仓库的 `main` 分支仍是云崽版本。
 
 在 AstrBot「插件 → 安装插件 → 文件上传」导入 `astrbot_plugin_exloli.zip`，等待依赖安装，重载插件。手动安装时将本目录放在 `data/plugins/astrbot_plugin_exloli/`，用 AstrBot 的 Python 安装 `requirements.txt`。需要 Python >=3.11；AstrBot 本身的 Python 要求以其发布说明为准。
 
-所有操作均要求 AstrBot 管理员权限，包括本地文件查看/删除。先发送 `#exloli帮助`。阅读随包的 `DISCLAIMER.md` 后，由管理员发送原项目确认语句，或在插件面板自行确认已阅读。确认之前只有帮助可用，且不会自动推送。
+先发送 `#exloli帮助`。阅读随包的 `DISCLAIMER.md` 后，由管理员发送原项目确认语句，或在插件面板自行确认已阅读。确认之前只有帮助可用，且不会自动推送。
+
+## 群聊权限
+
+默认仅机器人管理员可用。先开启 `group_access` 启用群聊分级权限，再按需开启普通群员与 AI 开关。群内回复对全群可见，包括清晰封面。需要限制范围时请设置群白名单或关闭封面。
+
+- 普通群员可使用简版帮助、搜索、高级搜索、翻页、详情和按序号推送。不能触发全局推送。
+- OneBot V11 群主与群管理员还可以开启或关闭本群订阅。适配器未提供可信角色时按普通群员处理。
+- 机器人管理员可私聊使用、确认须知、改配置、管理本地文件及全局推送，手动使用不受群名单和额度限制。其他用户仅限群聊。
+
+在配置中设置 `allow_members` 控制普通群员权限，`member_ai` 控制包括群管理员在内的群成员 AI 调用，两项默认关闭。AI 仍受模型调用总开关限制。群白名单 `group_allowlist` 为空时不限，群黑名单 `group_blocklist` 优先。每项填一个群号。被排除群的订阅暂停，解除限制后恢复。
+
+同一平台实例下，同一账号跨群、手动和 AI 共用限制。群成员含群管理员的搜索冷却 `search_cooldown` 默认 10 秒，翻页不计。每日额度 `daily_downloads` 默认 5 次，按服务器日期重置并持久化。成功按序号推送一次计一次，包括命中缓存或只发送简介的情况。失败不计。两个限制均可设为 0 关闭。
 
 ## 配置
 
@@ -79,7 +91,7 @@ GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.co
 
 ![幻想乡指令录](help.png)
 - 使用本分支的带关键词交互搜索修复；默认选项真正继承插件设置。
-- 分类数组与分类位掩码统一，修复按错误下标删除分类；所有分页和本地操作检查管理员权限。
+- 分类数组与分类位掩码统一，修复按错误下标删除分类；分页按发送者和会话隔离，本地操作仅限机器人管理员。
 - 自动推送首次建立基线、按会话确认发送状态；原版先更新全局时间戳可能漏发。
 - 标签中文翻译使用原项目随附的离线库。原版定时在线更新翻译库、Git自更新和重启命令不执行，统一随新版插件更新。
 

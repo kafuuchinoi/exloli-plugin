@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 import time
+from datetime import date
 from pathlib import Path
 
 import astrbot.api.message_components as Comp
@@ -34,6 +36,7 @@ class ExLoli(Star):
         self.covers = {}
         self.cover_slots = asyncio.Semaphore(4)
         self.wizards = {}
+        self.cooldowns = {}
         self.local_views = {}
         self.busy = set()
         self.lock = asyncio.Lock()
@@ -56,6 +59,9 @@ class ExLoli(Star):
             raise ValueError("轮询间隔应为60–86400秒")
         if not 1 <= cfg.get("results_per_page", 5) <= 10:
             raise ValueError("每页搜索结果数量应为1–10")
+        for field in ("search_cooldown", "daily_downloads"):
+            if type(cfg.get(field, 0)) is not int or cfg.get(field, 0) < 0:
+                raise ValueError("冷却和每日次数必须为非负整数")
         return cfg
 
     async def initialize(self):
@@ -101,13 +107,70 @@ class ExLoli(Star):
             self.config[key] = previous
             raise
 
+    def group_allowed(self, gid):
+        allowed = {str(x).strip() for x in self.config.get("group_allowlist", []) if str(x).strip()}
+        blocked = {str(x).strip() for x in self.config.get("group_blocklist", [])}
+        return gid not in blocked and (not allowed or gid in allowed)
+
+    def role(self, event):
+        if event.is_admin():
+            return "bot"
+        if not self.config.get("group_access", False):
+            return None
+        gid = str(event.get_group_id() or "")
+        if not gid or not event.get_sender_id() or not self.group_allowed(gid):
+            return None
+        if event.get_platform_name() == "aiocqhttp":
+            raw = getattr(getattr(event, "message_obj", None), "raw_message", None)
+            sender = raw.get("sender") if isinstance(raw, dict) else getattr(raw, "sender", None)
+            if isinstance(sender, dict) and sender.get("role") in ("owner", "admin"):
+                return "manager"
+        return "member" if self.config.get("allow_members", False) else None
+
+    def account(self, event):
+        return f"{event.get_platform_id()}:{event.get_sender_id()}"
+
+    def check_search(self, event):
+        seconds = self.config.get("search_cooldown", 10)
+        if event.is_admin() or not seconds:
+            return
+        now = time.monotonic()
+        key = self.account(event)
+        wait = self.cooldowns.get(key, 0) - now
+        if wait > 0:
+            raise ValueError(f"请在 {math.ceil(wait)} 秒后再搜索")
+        if len(self.cooldowns) >= 512:
+            self.cooldowns = {k: v for k, v in self.cooldowns.items() if v > now}
+        self.cooldowns[key] = now + seconds
+
+    async def send_selected(self, event, item):
+        async with self.lock:
+            if not self.role(event):
+                raise ValueError("当前会话无权限")
+            limit = self.config.get("daily_downloads", 5)
+            quota = None
+            if limit and not event.is_admin():
+                today = date.today().isoformat()
+                quota = self.state.value.get("downloads", {})
+                if quota.get("date") != today:
+                    quota = {"date": today, "counts": {}}
+                key = self.account(event)
+                count = quota["counts"].get(key, 0)
+                if count >= limit:
+                    raise ValueError(f"今日获取次数已达上限（{limit} 次）")
+            await self.prepare_send(item, [str(event.unified_msg_origin)])
+            if quota is not None:
+                quota["counts"][key] = count + 1
+                self.state.value["downloads"] = quota
+                self.state.save()
+
     @filter.regex(r"^[#/]?exloli[\s\S]*$|^我已完整阅读并承诺遵守《插件使用须知》全部条款$")
     async def command(self, event: AstrMessageEvent):
         event.stop_event()
         if self.closing:
             return
-        if not event.is_admin():
-            await self.say(event, "此插件仅供 AstrBot 管理员使用")
+        if not self.role(event):
+            await self.say(event, "当前会话无权限，请联系机器人管理员")
             return
         key = self.key(event)
         if key in self.busy:
@@ -129,14 +192,16 @@ class ExLoli(Star):
 
     @filter.llm_tool(name="exloli_gallery")
     async def exloli_gallery(self, event: AstrMessageEvent, action: str, value: str):
-        """管理员明确要求使用 ExLoli 搜漫画、翻页、查看详情或发送当前页作品时调用。每次只执行一项，插件直接回复当前会话。普通聊天或其他搜索不要调用。
+        """用户明确要求使用 ExLoli 搜漫画、翻页、查看详情或发送当前页作品时调用。每次只执行一项，插件直接回复当前会话。普通聊天或其他搜索不要调用。
 
         Args:
             action(string): search 搜索，page 翻页，detail 详情，send 仅在用户明确要求发送指定项时使用。
             value(string): search 填关键词（空串沿用默认），page 填上一页、下一页、第一页或最后一页，detail 和 send 填当前页序号如 1。
         """
-        if not event.is_admin():
-            return "ExLoli 仅供 AstrBot 管理员使用。"
+        if not self.role(event) or (
+            not event.is_admin() and not self.config.get("member_ai", False)
+        ):
+            return "当前会话无模型调用权限。"
         if not self.config.get("enable_llm_tool", True):
             return "ExLoli 模型调用已关闭。"
         if not self.config.get("accepted_terms"):
@@ -174,11 +239,34 @@ class ExLoli(Star):
 
     async def dispatch(self, event, *, tool_text=None):
         text = tool_text if tool_text is not None else event.get_message_str().strip()
-        if text == AGREE:
+        role = self.role(event)
+        if not role:
+            raise ValueError("当前会话无权限")
+        if text == AGREE and role == "bot":
             self.setting("accepted_terms", True)
             await self.say(event, "已记录使用须知确认")
             return
         text = re.sub(r"^[#/]?exloli", "", text).strip()
+        if role != "bot":
+            basic = (
+                text in {"", "帮助", "文字帮助", "上一页", "下一页", "第一页", "最后一页"}
+                or text.startswith(("搜索", "高级搜索"))
+                or re.fullmatch(r"(详情|推送)\s*[0-9]+", text)
+            )
+            subscription = role == "manager" and text in {"开启推送", "关闭推送"}
+            if not basic and not subscription:
+                raise ValueError("该操作需要管理员权限")
+            if text in {"", "帮助", "文字帮助"}:
+                lines = [
+                    "幻想乡书录 · 群聊指令",
+                    "#exloli搜索 星空  /  #exloli高级搜索",
+                    "#exloli上一页  /  #exloli下一页",
+                    "#exloli详情1  /  #exloli推送1",
+                ]
+                if role == "manager":
+                    lines.append("#exloli开启推送  /  #exloli关闭推送")
+                await self.say(event, "\n".join(lines))
+                return
         if text in {"", "帮助", "文字帮助"}:
             if text != "文字帮助" and CARD.is_file():
                 try:
@@ -199,6 +287,7 @@ class ExLoli(Star):
             terms = [term.strip() for term in re.split("[,，]", words) if term.strip()]
             cfg = self.settings()
             if not advanced and (tool_text is not None or cfg.get("quick_search", True)):
+                self.check_search(event)
                 self.wizards.pop(key, None)
                 self.sessions.pop(key, None)
                 await self.search(event, search_url(cfg, search_param=terms or cfg["search_param"]))
@@ -300,10 +389,7 @@ class ExLoli(Star):
                 page = self.get(self.sessions, key)
                 if not page or not 1 <= int(index) <= len(page["comicList"]):
                     raise ValueError("请先搜索，并指定当前结果列表中的有效序号")
-                async with self.lock:
-                    await self.prepare_send(
-                        page["comicList"][int(index) - 1], [str(event.unified_msg_origin)]
-                    )
+                await self.send_selected(event, page["comicList"][int(index) - 1])
             else:
                 await self.push_once(manual=True)
                 await self.say(event, "手动推送完成")
@@ -366,7 +452,7 @@ class ExLoli(Star):
         text = event.get_message_str().strip()
         if not wizard or re.match(r"^[#/]?exloli", text) or self.closing or key in self.busy:
             return
-        if not event.is_admin():
+        if not self.role(event) or not self.config["accepted_terms"]:
             self.wizards.pop(key, None)
             return
         event.stop_event()
@@ -407,6 +493,7 @@ class ExLoli(Star):
                 if text not in {"是", "否", "默认"}:
                     raise ValueError("请回复 是 / 否 / 默认")
                 wizard["isEx"] = cfg["isEx"] if text == "默认" else text == "是"
+                self.check_search(event)
                 await self.search(
                     event, search_url(cfg, **{k: v for k, v in wizard.items() if k != "step"})
                 )
@@ -562,7 +649,11 @@ class ExLoli(Star):
 
     async def push_once(self, manual=False):
         cfg = self.settings()
-        targets = list(self.state.value["targets"])
+        targets = [
+            t
+            for t in self.state.value["targets"]
+            if ":GroupMessage:" not in t or self.group_allowed(t.rsplit(":", 1)[-1])
+        ]
         if not cfg["accepted_terms"] or not targets:
             if manual:
                 raise ValueError("请先确认使用须知，并在目标会话开启推送")

@@ -165,6 +165,16 @@ class Event:
     def get_message_str(self):
         return self.text
 
+    def get_group_id(self):
+        return (
+            self.unified_msg_origin.split(":")[-1]
+            if ":GroupMessage:" in self.unified_msg_origin
+            else ""
+        )
+
+    def get_platform_id(self):
+        return "qq"
+
     def is_admin(self):
         return self.admin
 
@@ -589,7 +599,7 @@ async def test_model_search_and_send(plugin):
 
 @pytest.mark.asyncio
 async def test_model_tool_guards(plugin):
-    event = Event("测试", admin=False)
+    event = Event("测试", admin=False, origin="qq:FriendMessage:1")
     plugin.dispatch = AsyncMock()
     assert await plugin.exloli_gallery(event, "search", "a")
     event.admin = True
@@ -605,3 +615,89 @@ async def test_model_tool_guards(plugin):
     plugin.config.update(accepted_terms=True, enable_llm_tool=False)
     assert await plugin.exloli_gallery(event, "search", "a")
     plugin.dispatch.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_member_search_ai_shared_cooldown(plugin):
+    plugin.config.update(group_access=True, allow_members=True, member_ai=True)
+    e = Event("#exloli搜索 sky", admin=False)
+    plugin.search = AsyncMock()
+    await plugin.command(e)
+    await plugin.exloli_gallery(e, "search", "a")
+    assert "秒" in e.sent[-1]
+    plugin.config.update(member_ai=False, search_cooldown=0)
+    assert "权限" in await plugin.exloli_gallery(e, "search", "a")
+    plugin.search.assert_awaited_once()
+    await plugin.command(e)
+    assert plugin.search.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_member_quota_persistence(plugin):
+    plugin.config.update(group_access=True, allow_members=True, member_ai=True)
+    plugin.config["daily_downloads"] = 1
+    plugin.prepare_send = AsyncMock(side_effect=[ValueError("失败"), None])
+    for origin in ("qq:GroupMessage:1", "qq:GroupMessage:2"):
+        e = Event("#exloli推送1", admin=False, origin=origin)
+        plugin.remember(plugin.sessions, plugin.key(e), {"comicList": [gallery()]}, 3600)
+        await plugin.command(e)
+        if origin.endswith("1"):
+            await plugin.exloli_gallery(e, "send", "1")
+            plugin.state = State(plugin.state.path)
+    assert "上限" in e.sent[-1]
+    assert plugin.prepare_send.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["owner", "admin"])
+async def test_manager_access(plugin, role):
+    plugin.config.update(group_access=True, allow_members=True, member_ai=True)
+    e = Event("#exloli开启推送", admin=False)
+    e.message_obj = SimpleNamespace(raw_message={"sender": {"role": role}})
+    plugin.config.update(allow_members=False, group_allowlist=["1"])
+    await plugin.command(e)
+    assert plugin.state.value["targets"] == [e.unified_msg_origin]
+    e.text = "#exloli设置最低星级1"
+    await plugin.command(e)
+    assert plugin.config["f_srdd"] == 4
+    plugin.config["group_blocklist"] = ["1"]
+    assert not plugin.role(e)
+    await plugin.push_once()
+    plugin.config.update(group_blocklist=[], group_allowlist=["2"])
+    assert not plugin.role(e)
+
+
+@pytest.mark.asyncio
+async def test_member_privileges(plugin):
+    plugin.config.update(group_access=True, allow_members=True, member_ai=True)
+    e = Event("#exloli高级搜索 sky", admin=False)
+    await plugin.command(e)
+    assert plugin.wizards
+    e.text = "默认"
+    await plugin.wizard(e)
+    assert "星级" in e.sent[-1]
+    for cmd in ("开启推送", "推送", "推送所有本地漫画", "本地漫画", "设置表站", "删除全部本地漫画"):
+        e.text = "#exloli" + cmd
+        await plugin.command(e)
+        assert "管理员" in e.sent[-1]
+    plugin.config["accepted_terms"] = False
+    e.text = sys.modules["astrbot_plugin_exloli.main"].AGREE
+    await plugin.command(e)
+    assert not plugin.config["accepted_terms"]
+    plugin.config["allow_members"] = False
+    assert not plugin.role(e)
+
+
+@pytest.mark.asyncio
+async def test_upgrade_keeps_admin_only(plugin):
+    e = Event("#exloli搜索 sky", admin=False)
+    e.message_obj = SimpleNamespace(raw_message={"sender": {"role": "owner"}})
+    assert plugin.role(e) is None
+    for key in ("group_access", "allow_members", "member_ai"):
+        assert plugin.config.pop(key) is False
+    assert plugin.role(e) is None
+    plugin.config["group_access"] = True
+    assert plugin.role(e) == "manager"
+    assert "权限" in await plugin.exloli_gallery(e, "search", "a")
+    e.message_obj = None
+    assert plugin.role(e) is None
