@@ -1,4 +1,4 @@
-"""ExLoli main branch rewritten for AstrBot 4.30.4, AGPL-3.0-or-later."""
+"""ExLoli main branch rewritten for AstrBot 4.30.3+, AGPL-3.0-or-later."""
 
 from __future__ import annotations
 

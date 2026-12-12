@@ -1,11 +1,11 @@
 # ExLoli for AstrBot
 
 将 [kafuuchinoi/exloli-plugin 的 main](https://github.com/kafuuchinoi/exloli-plugin/tree/main) 从云崽 JavaScript 重写为 AstrBot Python 插件。
-参考提交：`90bc406a649b36e2334d162c463732224370ac82`。目标是截至 2026-12-11 查询到的最新稳定版 [AstrBot v4.30.4](https://github.com/AstrBotDevs/AstrBot/releases/tag/v4.30.4)。
+参考提交：`90bc406a649b36e2334d162c463732224370ac82`。支持 AstrBot 4.30.3 及后续 4.x 版本。
 
 ## 安装
 
-GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.0.1 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.0.1)。仓库的 `main` 分支仍是云崽版本。
+GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.0.2 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.0.2)。仓库的 `main` 分支仍是云崽版本。
 
 在 AstrBot「插件 → 安装插件 → 文件上传」导入 `astrbot_plugin_exloli.zip`，等待依赖安装，重载插件。手动安装时将本目录放在 `data/plugins/astrbot_plugin_exloli/`，用 AstrBot 的 Python 安装 `requirements.txt`。需要 Python >=3.11；AstrBot 本身的 Python 要求以其发布说明为准。
 
@@ -69,7 +69,7 @@ OneBot V11搜索结果合并转发；其他平台使用文字分组。发送漫�
 
 ## 验证与来源
 
-本目录 `tests/` 包含模拟HTML、HTTP传输、生成的纯色图片及模拟AstrBot事件测试；测试不下载真实漫画。源码已按 v4.30.4 公开接口核对，但未使用真实账号、QQ协议端进行在线验收。
+本目录 `tests/` 包含模拟HTML、HTTP传输、生成的纯色图片及模拟AstrBot事件测试；测试不下载真实漫画。源码已按 v4.30.3 和 v4.30.4 公开接口核对，但未使用真实账号、QQ协议端进行在线验收。
 
 运行：在本插件目录内，用安装了依赖及 pytest、pytest-asyncio 的 Python 执行 `python -m pytest tests -q`。
 
