@@ -5,7 +5,7 @@
 
 ## 安装
 
-GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.0.4 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.0.4)。仓库的 `main` 分支仍是云崽版本。
+GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.0.5 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.0.5)。仓库的 `main` 分支仍是云崽版本。
 
 在 AstrBot「插件 → 安装插件 → 文件上传」导入 `astrbot_plugin_exloli.zip`，等待依赖安装，重载插件。手动安装时将本目录放在 `data/plugins/astrbot_plugin_exloli/`，用 AstrBot 的 Python 安装 `requirements.txt`。需要 Python >=3.11；AstrBot 本身的 Python 要求以其发布说明为准。
 
@@ -16,6 +16,7 @@ GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.co
 在插件面板填写：
 
 - `ex_account`：里站的 `ipb_member_id`、`ipb_pass_hash`、`igneous`；表站默认游客，不发送里站 Cookie。
+- `quick_search` 默认开启，升级后沿用已有搜索配置。关闭后普通搜索也会逐步提问。此开关不影响定时订阅。
 - `category`：分类名称列表，默认 `NonH`；`search_param`：默认关键词列表。
 - `f_srdd`：最低星级，默认4；`max_pages`：最大漫画图片页数，默认50。
 - `isEx`：默认站点，默认表站。
@@ -34,7 +35,8 @@ GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.co
 
 | 命令 | 行为 |
 | --- | --- |
-| `#exloli搜索 [关键词]` | 有关键词从分类开始；无关键词从关键词开始。按提示选择分类、星级、站点，回复“取消”退出 |
+| `#exloli搜索 [关键词]` | 直接使用默认筛选条件，省略关键词时使用默认关键词 |
+| `#exloli高级搜索 [关键词]` | 逐步选择分类、星级和站点，回复“取消”退出。临时选择不会写回配置 |
 | `#exloli上一页` / `下一页` / `第一页` / `最后一页` | 根据站点分页链接切页 |
 | `#exloli推送1` | 下载当前搜索的第1项，发送到当前会话 |
 | `#exloli推送` | 向已订阅窗口发送最新符合条件的1项 |

@@ -249,7 +249,7 @@ async def test_admin_gate_applies_to_local_delete(plugin):
 
 @pytest.mark.asyncio
 async def test_interactive_keyword_and_defaults(plugin):
-    event = Event("#exloli搜索 two words")
+    event = Event("#exloli高级搜索 two words")
     await plugin.command(event)
     assert plugin.get(plugin.wizards, plugin.key(event))["search_param"] == ["two words"]
     assert "分类" in event.sent[-1]
@@ -434,3 +434,36 @@ async def test_help_fallback(plugin):
     event.send = AsyncMock(side_effect=[OSError("image unavailable"), None])
     await plugin.command(event)
     assert "#exloli搜索 星空" in event.send.await_args.args[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("suffix, expected", [("", "saved"), (" touhou， sky ", "touhou,sky")])
+async def test_quick_defaults(plugin, suffix, expected):
+    plugin.config.update(search_param=["saved"], isEx=True, f_srdd=2, max_pages=80)
+    plugin.search = AsyncMock()
+    event = Event("#exloli高级搜索")
+    await plugin.command(event)
+    assert plugin.wizards
+    event.text = "#exloli搜索" + suffix
+    await plugin.command(event)
+    url = urlparse(plugin.search.await_args.args[1])
+    query = parse_qs(url.query)
+    assert url.hostname == "exhentai.org"
+    assert query["f_search"] == [expected]
+    assert query["f_srdd"] == ["2"] and query["f_spt"] == ["80"]
+    assert query["f_cats"] == ["767"]
+    assert not plugin.wizards and plugin.config["search_param"] == ["saved"]
+    assert len(event.sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_quick_legacy_and_opt_out(plugin):
+    plugin.config.pop("quick_search")
+    plugin.search = AsyncMock()
+    event = Event("#exloli搜索 sky")
+    await plugin.command(event)
+    plugin.search.assert_awaited_once()
+    plugin.config["quick_search"] = False
+    await plugin.command(event)
+    assert "分类" in event.sent[-1]
+    plugin.search.assert_awaited_once()

@@ -25,9 +25,15 @@
       }
     }
   },
+  "quick_search": {
+    "type": "bool",
+    "description": "普通搜索直接使用默认设置",
+    "default": true,
+    "hint": "开启后跳过分类、星级和站点提问。不带关键词时沿用默认关键词。临时筛选可发送 #exloli高级搜索。关闭后恢复逐步提问。"
+  },
   "category": {
     "type": "list",
-    "description": "启用分类，填写英文分类名",
+    "description": "默认分类（搜索和订阅共用，填写英文分类名）",
     "default": [
       "NonH"
     ],
@@ -35,14 +41,14 @@
   },
   "search_param": {
     "type": "list",
-    "description": "默认搜索关键词",
+    "description": "默认关键词（无关键词搜索和订阅共用）",
     "default": [
       "genshin"
     ]
   },
   "f_srdd": {
     "type": "int",
-    "description": "最低星级0-5",
+    "description": "默认最低星级（0–5）",
     "default": 4
   },
   "max_pages": {
@@ -52,7 +58,7 @@
   },
   "isEx": {
     "type": "bool",
-    "description": "默认使用里站",
+    "description": "默认使用里站（关闭使用表站）",
     "default": false
   },
   "proxy": {

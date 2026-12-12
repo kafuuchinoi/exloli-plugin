@@ -7,7 +7,8 @@ GROUPS = [
     (
         "搜索与翻页",
         [
-            ("搜索 星空", "按提示选分类、星级和站点"),
+            ("搜索 星空", "直接搜索，省略关键词用默认值"),
+            ("高级搜索 星空", "逐步选择分类、星级和站点"),
             ("上一页 / 下一页", "浏览相邻页"),
             ("第一页 / 最后一页", "跳到首尾页"),
             ("推送1", "把搜索结果第 1 项发到当前会话"),
@@ -42,7 +43,7 @@ GROUPS = [
         ],
     ),
 ]
-TIP = "搜索中回复「默认」沿用配置，回复「取消」退出。"
+TIP = "高级搜索中回复「默认」沿用配置，回复「取消」退出。"
 NOTE = "PDF 打开密码是画廊编号，与列表序号不同。"
 
 
@@ -64,7 +65,7 @@ def render(regular="msyh.ttc", bold="msyhbd.ttc"):
 
     font = lru_cache(None)(ImageFont.truetype)
     ink, muted, paper = "#36201f", "#664b43", "#f6e6cb"
-    canvas = Image.new("RGB", (1200, 2400), paper)
+    canvas = Image.new("RGB", (1200, 2500), paper)
     d = ImageDraw.Draw(canvas)
 
     def label(x, y, line, size, color, strong=False, anchor="lm"):

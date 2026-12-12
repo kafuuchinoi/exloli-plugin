@@ -143,13 +143,21 @@ class ExLoli(Star):
             await self.say(event, "请阅读插件目录 DISCLAIMER.md；由管理员发送：" + AGREE)
             return
         key = self.key(event)
-        if text.startswith("搜索"):
-            words = text[2:].strip()
-            wizard = {"step": 1, "search_param": re.split("[,，]", words)} if words else {"step": 0}
+        if text.startswith(("搜索", "高级搜索")):
+            advanced = text.startswith("高级搜索")
+            words = text.removeprefix("高级搜索" if advanced else "搜索")
+            terms = [term.strip() for term in re.split("[,，]", words) if term.strip()]
+            cfg = self.settings()
+            if not advanced and cfg.get("quick_search", True):
+                self.wizards.pop(key, None)
+                self.sessions.pop(key, None)
+                await self.search(event, search_url(cfg, search_param=terms or cfg["search_param"]))
+                return
+            wizard = {"step": 1, "search_param": terms} if terms else {"step": 0}
             self.remember(self.wizards, key, wizard, 60)
             await self.say(
                 event,
-                CATEGORY_PROMPT if words else "输入关键词（逗号分隔），或 默认 / 无；取消可退出",
+                CATEGORY_PROMPT if terms else "输入关键词（逗号分隔），或 默认 / 无；取消可退出",
             )
         elif text in {"上一页", "下一页", "第一页", "最后一页"}:
             page = self.get(self.sessions, key)
