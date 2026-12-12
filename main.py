@@ -606,16 +606,22 @@ class ExLoli(Star):
         if cover.exists():
             chain.append(Comp.Image.fromFileSystem(str(cover)))
         tags = comic.get("tags_translated", comic.get("tags", {}))
-        chain.append(
-            Comp.Plain(
-                f"{comic['title']}\n页数：{comic['pages']}\n{comic['link']}\n"
-                + "\n".join(f"{k}: {', '.join(v)}" for k, v in tags.items())
+        lines = [comic["title"], f"页数：{comic['pages']}"]
+        if cfg["push_pic"]:
+            if not pdf.is_file():
+                raise ValueError("本地 PDF 不存在")
+            lines.extend(
+                [
+                    f"📖 漫画 ID：{comic['id']}",
+                    f"🔑 PDF 打开密码：{comic['id']}",
+                    "💡 密码就是文件名中的数字。",
+                ]
             )
-        )
+        lines.append(comic["link"])
+        lines.extend(f"{k}: {', '.join(v)}" for k, v in tags.items())
+        chain.append(Comp.Plain("\n".join(lines)))
         await self.send_chain(origin, MessageChain(chain))
         if cfg["push_pic"]:
-            if not pdf.exists():
-                raise ValueError("本地 PDF 不存在")
             # File component supports each platform's own file transfer/callback mechanism.
             await self.send_chain(origin, MessageChain([Comp.File(file=str(pdf), name=pdf.name)]))
 

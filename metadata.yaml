@@ -1,6 +1,6 @@
 name: astrbot_plugin_exloli
 display_name: ExLoli
 desc: ExLoli 云崽插件的 AstrBot 移植版，支持搜索、加密 PDF、订阅和本地管理。
-version: v1.1.0
+version: v1.1.1
 author: erzaozi, CikeyQi, kafuuchinoi / AstrBot port
 astrbot_version: ">=4.30.3,<5"

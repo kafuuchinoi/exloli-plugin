@@ -5,7 +5,7 @@
 
 ## 安装
 
-GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.1.0 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.1.0)。仓库的 `main` 分支仍是云崽版本。
+GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.1.1 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.1.1)。仓库的 `main` 分支仍是云崽版本。
 
 在 AstrBot「插件 → 安装插件 → 文件上传」导入 `astrbot_plugin_exloli.zip`，等待依赖安装，重载插件。手动安装时将本目录放在 `data/plugins/astrbot_plugin_exloli/`，用 AstrBot 的 Python 安装 `requirements.txt`。需要 Python >=3.11；AstrBot 本身的 Python 要求以其发布说明为准。
 
@@ -33,7 +33,7 @@ GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.co
 - `f_srdd`：最低星级，默认4；`max_pages`：最大漫画图片页数，默认50。
 - `isEx`：默认站点，默认表站。
 - `proxy`：HTTP/HTTPS 代理 URL，空表示沿用 HTTPX 系统代理环境。
-- `password`：PDF拥有者密码，默认沿用原项目的114514；PDF打开密码为画廊编号。
+- `password`：PDF拥有者密码，默认沿用原项目的114514；PDF 打开密码为画廊编号。发送 PDF 时，简介会附上漫画 ID 和打开密码。仅发简介时不提示密码。
 - `push_pic`：发送PDF，默认关闭；关闭时仍获取、生成文件，消息仅发送模糊封面与信息。
 - `local_save`：保留本地漫画，默认关闭；关闭时成功发送后清理，失败的文件保留供重试。
 - `auto_push`：自动推送，默认开启；仅在确认须知、存在订阅会话后访问站点。

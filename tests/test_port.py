@@ -701,3 +701,31 @@ async def test_upgrade_keeps_admin_only(plugin):
     assert "权限" in await plugin.exloli_gallery(e, "search", "a")
     e.message_obj = None
     assert plugin.role(e) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("attach", [True, False])
+async def test_pdf_caption(plugin, tmp_path, attach):
+    plugin.config.update(push_pic=attach, password="private-owner")
+    path = tmp_path / "123.pdf"
+    if attach:
+        export_pdf([jpeg(), jpeg()], path, "123", "private-owner")
+    await plugin.deliver("target", gallery(), path)
+    calls = plugin.context.send_message.await_args_list
+    assert len(calls) == 1 + int(attach)
+    caption = calls[0].args[1][0].text
+    assert "private-owner" not in caption
+    if attach:
+        assert "漫画 ID：123" in caption and "PDF 打开密码：123" in caption
+        assert calls[1].args[1][0].name == "123.pdf"
+        assert valid_pdf(path, "123", 2)
+    else:
+        assert "密码" not in caption
+
+
+@pytest.mark.asyncio
+async def test_missing_pdf_no_caption(plugin, tmp_path):
+    plugin.config["push_pic"] = True
+    with pytest.raises(ValueError, match="PDF"):
+        await plugin.deliver("target", gallery(), tmp_path / "123.pdf")
+    plugin.context.send_message.assert_not_awaited()
