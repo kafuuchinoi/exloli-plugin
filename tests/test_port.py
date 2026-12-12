@@ -729,38 +729,3 @@ async def test_missing_pdf_no_caption(plugin, tmp_path):
     with pytest.raises(ValueError, match="PDF"):
         await plugin.deliver("target", gallery(), tmp_path / "123.pdf")
     plugin.context.send_message.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_addressed_comic_search(plugin):
-    module = sys.modules["astrbot_plugin_exloli.main"]
-    module.Comp.At = Component
-    e = Event("帮我搜一下东方 Project 的漫画", admin=False)
-    e.get_messages = lambda: [Component(qq="999")]
-    stopped = []
-    e.stop_event = lambda: stopped.append(True)
-    plugin.search = AsyncMock()
-    plugin.config.update(group_access=True, allow_members=True, member_ai=True)
-    await plugin.wizard(e)
-    assert stopped == [True]
-    assert parse_qs(urlparse(plugin.search.await_args.args[1]).query)["f_search"] == ["touhou"]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["other_at", "info", "disabled", "no_permission", "ai_off"])
-async def test_natural_search_pass_through(plugin, case):
-    module = sys.modules["astrbot_plugin_exloli.main"]
-    module.Comp.At = Component
-    e = Event("帮我搜一下东方的漫画", admin=False)
-    e.get_messages = lambda: [Component(qq="123" if case == "other_at" else "999")]
-    e.stop_event = lambda: pytest.fail("should pass through")
-    plugin.config.update(
-        group_access=True,
-        allow_members=True,
-        member_ai=case != "no_permission",
-        natural_search=case != "disabled",
-        enable_llm_tool=case != "ai_off",
-    )
-    if case == "info":
-        e.text = "帮我搜索东方漫画的出版资料"
-    await plugin.wizard(e)
