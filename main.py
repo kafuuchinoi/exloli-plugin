@@ -127,8 +127,53 @@ class ExLoli(Star):
             self.active.discard(task)
             self.busy.discard(key)
 
-    async def dispatch(self, event):
-        text = event.get_message_str().strip()
+    @filter.llm_tool(name="exloli_gallery")
+    async def exloli_gallery(self, event: AstrMessageEvent, action: str, value: str):
+        """管理员明确要求使用 ExLoli 搜漫画、翻页、查看详情或发送当前页作品时调用。每次只执行一项，插件直接回复当前会话。普通聊天或其他搜索不要调用。
+
+        Args:
+            action(string): search 搜索，page 翻页，detail 详情，send 仅在用户明确要求发送指定项时使用。
+            value(string): search 填关键词（空串沿用默认），page 填上一页、下一页、第一页或最后一页，detail 和 send 填当前页序号如 1。
+        """
+        if not event.is_admin():
+            return "ExLoli 仅供 AstrBot 管理员使用。"
+        if not self.config.get("enable_llm_tool", True):
+            return "ExLoli 模型调用已关闭。"
+        if not self.config.get("accepted_terms"):
+            return "请管理员先阅读并确认 ExLoli 使用须知。"
+        if self.closing:
+            return "插件正在关闭。"
+        key = self.key(event)
+        if key in self.busy:
+            return "当前操作尚未完成，请稍后再试。"
+        if not isinstance(value, str) or len(value) > 256:
+            return "请提供 256 字以内的文本参数。"
+        value = value.strip()
+        if action == "search":
+            text = "搜索 " + value
+        elif action == "page" and value in ("第一页", "最后一页", "上一页", "下一页"):
+            text = value
+        elif action in ("detail", "send") and re.fullmatch(r"[1-9]|10", value):
+            text = ("详情" if action == "detail" else "推送") + value
+        else:
+            return "请指定有效操作、翻页方向或当前页序号。"
+        task = asyncio.current_task()
+        self.busy.add(key)
+        self.active.add(task)
+        try:
+            await self.dispatch(event, tool_text=text)
+        except ValueError as exc:
+            await self.say(event, str(exc))
+        except Exception:
+            logger.exception("ExLoli 模型工具执行失败")
+            await self.say(event, "操作失败，请检查插件日志。")
+        finally:
+            self.busy.discard(key)
+            self.active.discard(task)
+        return None
+
+    async def dispatch(self, event, *, tool_text=None):
+        text = tool_text if tool_text is not None else event.get_message_str().strip()
         if text == AGREE:
             self.setting("accepted_terms", True)
             await self.say(event, "已记录使用须知确认")
@@ -153,7 +198,7 @@ class ExLoli(Star):
             words = text.removeprefix("高级搜索" if advanced else "搜索")
             terms = [term.strip() for term in re.split("[,，]", words) if term.strip()]
             cfg = self.settings()
-            if not advanced and cfg.get("quick_search", True):
+            if not advanced and (tool_text is not None or cfg.get("quick_search", True)):
                 self.wizards.pop(key, None)
                 self.sessions.pop(key, None)
                 await self.search(event, search_url(cfg, search_param=terms or cfg["search_param"]))

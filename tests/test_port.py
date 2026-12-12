@@ -212,6 +212,7 @@ def plugin(tmp_path, monkeypatch):
     event_module.AstrMessageEvent = Event
     event_module.MessageChain = lambda chain: chain
     event_module.filter = SimpleNamespace(
+        llm_tool=lambda **kwargs: lambda f: f,
         regex=lambda *a, **k: lambda f: f,
         event_message_type=lambda *a, **k: lambda f: f,
         EventMessageType=SimpleNamespace(ALL="all"),
@@ -568,3 +569,39 @@ async def test_page_retry_budget(monkeypatch, status, count):
     with pytest.raises(httpx.HTTPStatusError):
         await Client(defaults(), httpx.MockTransport(handler)).html("https://e-hentai.org/")
     assert handler.await_count == count
+
+
+@pytest.mark.asyncio
+async def test_model_search_and_send(plugin):
+    event = Event("帮我搜索")
+    plugin.config["quick_search"] = False
+    plugin.search = AsyncMock()
+    assert await plugin.exloli_gallery(event, "search", "two words") is None
+    assert parse_qs(urlparse(plugin.search.await_args.args[1]).query)["f_search"] == ["two words"]
+    plugin.remember(plugin.sessions, plugin.key(event), {"comicList": [gallery()]}, 3600)
+    await plugin.exloli_gallery(event, "detail", "1")
+    assert gallery()["link"] in event.sent[-1]
+    plugin.prepare_send = AsyncMock()
+    await plugin.exloli_gallery(event, "send", "1")
+    plugin.prepare_send.assert_awaited_once_with(gallery(), [event.unified_msg_origin])
+    assert not plugin.busy and not plugin.active
+
+
+@pytest.mark.asyncio
+async def test_model_tool_guards(plugin):
+    event = Event("测试", admin=False)
+    plugin.dispatch = AsyncMock()
+    assert await plugin.exloli_gallery(event, "search", "a")
+    event.admin = True
+    for action, value in [
+        ("send", ""),
+        ("page", "删除全部本地漫画"),
+        ("send", "1,2"),
+        ("config", "开启推送"),
+    ]:
+        assert await plugin.exloli_gallery(event, action, value)
+    plugin.config["accepted_terms"] = False
+    assert await plugin.exloli_gallery(event, "search", "a")
+    plugin.config.update(accepted_terms=True, enable_llm_tool=False)
+    assert await plugin.exloli_gallery(event, "search", "a")
+    plugin.dispatch.assert_not_awaited()

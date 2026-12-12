@@ -37,6 +37,12 @@
     "hint": "每页发送一张含原始封面缩略图的图片。可关闭封面显示。",
     "default": 5
   },
+  "enable_llm_tool": {
+    "type": "bool",
+    "description": "允许管理员通过模型调用 ExLoli",
+    "hint": "支持自然语言搜索、翻页、查看详情和发送当前页指定作品。关闭后仍可使用手动指令。",
+    "default": true
+  },
   "quick_search": {
     "type": "bool",
     "description": "普通搜索直接使用默认设置",
