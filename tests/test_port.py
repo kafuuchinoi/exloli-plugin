@@ -516,3 +516,25 @@ async def test_card_fallback(plugin, monkeypatch):
     )
     assert event.send.await_args_list[0].args[0][0].startswith(b"\xff\xd8")
     assert "1. test" in event.send.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_bad_cover_not_cached_and_detail_retry(plugin):
+    item = gallery() | {"cover": "https://cdn.example/stale"}
+    client = SimpleNamespace(
+        image=AsyncMock(side_effect=[b"bad", jpeg()]),
+        detail_cover=AsyncMock(return_value="https://cdn.example/new"),
+    )
+    raw = await plugin.cover_bytes(client, item)
+    assert raw.startswith(b"\xff\xd8")
+    assert await plugin.cover_bytes(client, item) == raw
+    assert client.image.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_css_detail_cover():
+    client = Client(defaults())
+    client.html = AsyncMock(
+        return_value="""<div id="gd1"><div style="background:transparent url(https://ehgt.org/w/cover.webp) 0 0 no-repeat"></div></div>"""
+    )
+    assert await client.detail_cover(gallery()["link"]) == "https://ehgt.org/w/cover.webp"

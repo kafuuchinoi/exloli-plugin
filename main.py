@@ -14,7 +14,7 @@ from astrbot.api.star import Context, Star, StarTools
 
 from .client import CATEGORIES, Client, search_url
 from .guide import CARD, reference
-from .results import render_results
+from .results import normalize_cover, render_results
 from .storage import Library, State, blocking
 
 AGREE = "我已完整阅读并承诺遵守《插件使用须知》全部条款"
@@ -388,20 +388,51 @@ class ExLoli(Star):
         offset = (len(page["comicList"]) - 1) // size * size if last else 0
         await self.show_page(event, page, offset, size)
 
-    async def cover_bytes(self, client, url):
-        if not url:
-            return None
-        if url in self.covers:
-            return self.covers[url]
-        try:
-            async with self.cover_slots:
-                raw = await asyncio.wait_for(client.image(url, limit=2 * 1024 * 1024), 8)
-        except Exception:
-            return None
-        if raw:
-            while self.covers and sum(map(len, self.covers.values())) + len(raw) > 16 * 1024 * 1024:
-                self.covers.pop(next(iter(self.covers)))
-            self.covers[url] = raw
+    async def cover_bytes(self, client, item):
+        url = item.get("cover")
+        key = url or item["link"]
+        if key in self.covers:
+            return self.covers[key]
+        async with self.cover_slots:
+            try:
+                async with asyncio.timeout(20):
+                    for attempt in range(2):
+                        try:
+                            if not url or url.startswith("data:"):
+                                url = await client.detail_cover(item["link"])
+                            if not url:
+                                return "无封面源"
+                            raw = await asyncio.wait_for(
+                                client.image(url, limit=2 * 1024 * 1024), 9
+                            )
+                            raw = await blocking(normalize_cover, raw)
+                            break
+                        except RuntimeError as exc:
+                            if str(exc) == "WebP":
+                                logger.warning("ExLoli Pillow 缺少 WebP 解码支持")
+                                return "缺WebP"
+                            raise
+                        except Exception as exc:
+                            if attempt:
+                                raise
+                            if isinstance(exc, (ValueError, OSError)) or getattr(
+                                getattr(exc, "response", None), "status_code", 0
+                            ) in (403, 404):
+                                url = None
+                            await asyncio.sleep(0.25)
+            except Exception as exc:
+                status = getattr(getattr(exc, "response", None), "status_code", None)
+                logger.warning(
+                    f"ExLoli 封面失败 id={item['id']} {type(exc).__name__} HTTP={status}"
+                )
+                if status:
+                    return f"HTTP {status}"
+                if "Timeout" in type(exc).__name__:
+                    return "请求超时"
+                return "解码失败" if isinstance(exc, (OSError, ValueError)) else "请求失败"
+        while self.covers and sum(map(len, self.covers.values())) + len(raw) > 16 * 1024 * 1024:
+            self.covers.pop(next(iter(self.covers)))
+        self.covers[key] = raw
         return raw
 
     async def show_page(self, event, page, offset, size):
@@ -409,13 +440,10 @@ class ExLoli(Star):
         cfg = self.settings()
         try:
             client = Client(cfg)
-            covers = await asyncio.gather(
-                *(
-                    self.cover_bytes(
-                        client, c.get("cover") if cfg.get("search_covers", True) else None
-                    )
-                    for c in items
-                )
+            covers = (
+                await asyncio.gather(*(self.cover_bytes(client, c) for c in items))
+                if cfg.get("search_covers", True)
+                else ["已关闭"] * len(items)
             )
             data = await blocking(
                 render_results,

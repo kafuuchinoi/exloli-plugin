@@ -75,6 +75,22 @@ def search_url(settings: dict, **overrides) -> str:
     )
 
 
+def cover_url(node, base):
+    if not node:
+        return ""
+    image = node.select_one(".glthumb img, .gl3t img, img[data-src]") or node.select_one("img")
+    if image:
+        for key in ("data-src", "data-original", "src"):
+            src = image.get(key, "").strip()
+            if src and not src.startswith("data:") and not src.endswith("/g/td.png"):
+                return urljoin(base, src)
+    for el in node.select("[style*=url]"):
+        match = re.search(r"""url\(\s*['"]?([^'")\s]+)""", el["style"])
+        if match:
+            return urljoin(base, match[1])
+    return ""
+
+
 def parse_page(html: str, url: str) -> dict:
     soup = BeautifulSoup(html, "html.parser")
     galleries, seen = [], set()
@@ -90,7 +106,6 @@ def parse_page(html: str, url: str) -> dict:
         text = row.get_text(" ", strip=True)
         pages = re.search(r"(\d+)\s+pages?", text)
         posted = row.select_one("[id^=posted_]")
-        image = row.select_one("img[data-src], .glthumb img, .gl3t img") or row.select_one("img")
         rating = row.select_one(".ir")
         star = 0
         if rating:
@@ -105,7 +120,7 @@ def parse_page(html: str, url: str) -> dict:
                     match[1],
                     href,
                     title_node.get_text(strip=True),
-                    urljoin(url, image.get("data-src") or image.get("src", "")) if image else "",
+                    cover_url(row, url),
                     int(pages[1]) if pages else 0,
                     posted.get_text(strip=True) if posted else "",
                     star=star,
@@ -200,6 +215,10 @@ class Client:
             raise ValueError("图片页面数量与画廊页数不符，拒绝生成缺页 PDF")
         return gallery, links
 
+    async def detail_cover(self, link):
+        soup = BeautifulSoup(await self.html(link), "html.parser")
+        return cover_url(soup.select_one("#gd1"), link)
+
     async def image(self, url: str, *, limit=32 * 1024 * 1024) -> bytes:
         # CDN requests deliberately receive no account cookies.
         parsed = urlparse(url)
@@ -215,6 +234,13 @@ class Client:
             trust_env=self.transport is None,
             timeout=40,
             follow_redirects=True,
+            headers={
+                "User-Agent": "Mozilla/5.0",
+                "Referer": "https://exhentai.org/"
+                if self.settings.get("isEx")
+                else "https://e-hentai.org/",
+                "Accept": "image/webp,image/*,*/*;q=0.8",
+            },
         ) as http:
             async with http.stream("GET", url) as response:
                 response.raise_for_status()

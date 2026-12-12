@@ -5,7 +5,7 @@
 
 ## 安装
 
-GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.0.6 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.0.6)。仓库的 `main` 分支仍是云崽版本。
+GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.0.7 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.0.7)。仓库的 `main` 分支仍是云崽版本。
 
 在 AstrBot「插件 → 安装插件 → 文件上传」导入 `astrbot_plugin_exloli.zip`，等待依赖安装，重载插件。手动安装时将本目录放在 `data/plugins/astrbot_plugin_exloli/`，用 AstrBot 的 Python 安装 `requirements.txt`。需要 Python >=3.11；AstrBot 本身的 Python 要求以其发布说明为准。
 

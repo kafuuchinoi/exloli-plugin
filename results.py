@@ -26,6 +26,20 @@ def fit_title(title, font):
     return lines
 
 
+def normalize_cover(raw):
+    from PIL import features
+
+    if raw[8:12] == b"WEBP" and not features.check("webp"):
+        raise RuntimeError("WebP")
+    with Image.open(BytesIO(raw)) as src:
+        if min(src.size) < 8 or src.width * src.height > 12000000:
+            raise ValueError("Invalid thumbnail dimensions")
+        thumb = ImageOps.contain(src, (176, 234), Image.Resampling.LANCZOS).convert("RGB")
+        out = BytesIO()
+        thumb.save(out, "JPEG", quality=91)
+        return out.getvalue()
+
+
 def render_results(items, covers, previous, following):
     paper, red, ink, gold = "#fff8e9", "#9d1a20", "#312022", "#c69958"
     image = Image.new("RGB", (1080, 422 + 270 * len(items)), "#f3e2c8")
@@ -47,7 +61,7 @@ def render_results(items, covers, previous, following):
         d.rectangle((26, y, 1054, y + 254), paper, outline=gold, width=2)
         d.rectangle((40, y + 10, 216, y + 244), "#ede0cd")
         try:
-            if not raw:
+            if not raw or isinstance(raw, str):
                 raise ValueError
             with Image.open(BytesIO(raw)) as src:
                 if src.width * src.height > 12000000:
@@ -55,7 +69,9 @@ def render_results(items, covers, previous, following):
                 thumb = ImageOps.contain(src, (176, 234), Image.Resampling.LANCZOS).convert("RGB")
                 image.paste(thumb, (128 - thumb.width // 2, y + 127 - thumb.height // 2))
         except (ValueError, OSError, Image.DecompressionBombError, SyntaxError):
-            d.text((128, y + 127), "暂无封面", ink, small, anchor="mm")
+            d.text(
+                (128, y + 127), raw if isinstance(raw, str) else "暂无封面", ink, small, anchor="mm"
+            )
         d.rectangle((234, y + 13, 306, y + 60), red)
         d.text((270, y + 35), f"{idx:02}", paper, small, anchor="mm")
         star = item.get("star", 0)
