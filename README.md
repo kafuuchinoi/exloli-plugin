@@ -1,103 +1,76 @@
-![exloli-plugin](https://socialify.git.ci/erzaozi/exloli-plugin/image?description=1&font=Raleway&forks=1&issues=1&language=1&name=1&owner=1&pattern=Circuit%20Board&pulls=1&stargazers=1&theme=Auto)
+# ExLoli for AstrBot
 
-# ExLoli-PLUGIN 🍑
+将 [kafuuchinoi/exloli-plugin 的 main](https://github.com/kafuuchinoi/exloli-plugin/tree/main) 从云崽 JavaScript 重写为 AstrBot Python 插件。
+参考提交：`90bc406a649b36e2334d162c463732224370ac82`。目标是截至 2026-12-11 查询到的最新稳定版 [AstrBot v4.30.4](https://github.com/AstrBotDevs/AstrBot/releases/tag/v4.30.4)。
 
-<img decoding="async" align=right src="resources/readme/girl.png" width="35%">
+## 安装
 
-- 一个基于 [Yunzai 系列机器人框架](https://github.com/yhArcadia/Yunzai-Bot-plugins-index) 的 E 站本子推送插件，从 E 站里站实时同步更新并下载漫画并上传发送到任何地方
+GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.0.0 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.0.0)。仓库的 `main` 分支仍是云崽版本。
 
-- 可自定义推送内容，标签，支持搜索功能，表站无需配置 COOKIE，里站需要配置 E 站 COOKIE
+在 AstrBot「插件 → 安装插件 → 文件上传」导入 `astrbot_plugin_exloli.zip`，等待依赖安装，重载插件。手动安装时将本目录放在 `data/plugins/astrbot_plugin_exloli/`，用 AstrBot 的 Python 安装 `requirements.txt`。需要 Python >=3.11；AstrBot 本身的 Python 要求以其发布说明为准。
 
-- **使用中遇到问题请加 QQ 群咨询：[707331865](https://qm.qq.com/q/TXTIS9KhO2)**
+所有操作均要求 AstrBot 管理员权限，包括本地文件查看/删除。先发送 `#exloli帮助`。阅读随包的 `DISCLAIMER.md` 后，由管理员发送原项目确认语句，或在插件面板自行确认已阅读。确认之前只有帮助可用，且不会自动推送。
 
-> [!TIP]
-> ✨第一版：前后端分居，结果图床被制裁...（大悲）\
-> ✨第二版：年久失修，差点变成电子木乃伊...\
-> ✨第坤版：它终于又双叒叕复活啦！
-> 
-> 作者与 [CikeyQi](https://github.com/CikeyQi) 保留了超好用的第二版搜刮逻辑：\
-> 🔍 自定义搜索（想搜什么奇怪的东西都可以啦~）\
-> 📮 推送功能（你的电子小棉袄已上线）\
-> ㊙️ 提供了PDF加密功能，企鹅你放马过来呀！
-> 
-> 💡 Pro小贴士：搭配 imgS-plugin 的E站搜图食用，风味更佳哦～
+## 配置
 
-## 安装插件
+在插件面板填写：
 
-> [!CAUTION]
-> 开始使用插件前，请先阅读 [DISCLAIMER](https://github.com/erzaozi/exloli-plugin/blob/main/DISCLAIMER.md)
+- `ex_account`：里站的 `ipb_member_id`、`ipb_pass_hash`、`igneous`；表站默认游客，不发送里站 Cookie。
+- `category`：分类名称列表，默认 `NonH`；`search_param`：默认关键词列表。
+- `f_srdd`：最低星级，默认4；`max_pages`：最大漫画图片页数，默认50。
+- `isEx`：默认站点，默认表站。
+- `proxy`：HTTP/HTTPS 代理 URL，空表示沿用 HTTPX 系统代理环境。
+- `password`：PDF拥有者密码，默认沿用原项目的114514；PDF打开密码为画廊编号。
+- `push_pic`：发送PDF，默认关闭；关闭时仍获取、生成文件，消息仅发送模糊封面与信息。
+- `local_save`：保留本地漫画，默认关闭；关闭时成功发送后清理，失败的文件保留供重试。
+- `auto_push`：自动推送，默认开启；仅在确认须知、存在订阅会话后访问站点。
+- `poll_seconds`：轮询秒数，默认300；首次自动检查只记录基线，不补发历史内容。
 
-#### 1. 克隆仓库
+账号与代理通过配置面板设置，不支持在群聊中提交 Cookie。原云崽 Redis/YAML 不会自动导入。
 
-```
-git clone https://github.com/koichinoi/exloli-plugin.git ./plugins/exloli-plugin
-```
+## 命令
 
-> [!NOTE]
-> 如果你的网络环境较差，无法连接到 Github，可以使用 [GitHub Proxy](https://mirror.ghproxy.com/) 提供的文件代理加速下载服务
->
-> ```
-> git clone https://mirror.ghproxy.com/https://github.com/koichinoi/exloli-plugin.git ./plugins/exloli-plugin
-> ```
+支持 `#exloli`、`/exloli`、无前缀 `exloli`，保持原项目主要命令格式。
 
-#### 2. 安装依赖
+| 命令 | 行为 |
+| --- | --- |
+| `#exloli搜索 [关键词]` | 有关键词从分类开始；无关键词从关键词开始。按提示选择分类、星级、站点，回复“取消”退出 |
+| `#exloli上一页` / `下一页` / `第一页` / `最后一页` | 根据站点分页链接切页 |
+| `#exloli推送1` | 下载当前搜索的第1项，发送到当前会话 |
+| `#exloli推送` | 向已订阅窗口发送最新符合条件的1项 |
+| `#exloli开启推送` / `关闭推送` | 订阅/退订当前会话 |
+| `#exloli本地漫画` / `#exloli本地漫画第2页` | 每页20项，建立当前用户的编号快照 |
+| `#exloli推送本地漫画1` / `推送所有本地漫画` | 发送保留的本地漫画 |
+| `#exloli删除本地漫画1,2` / `删除全部本地漫画` | 按上次查看的编号清理，或清空漫画目录 |
+| `#exloli开启发送漫画` / `关闭发送漫画` | 全局 PDF 开关 |
+| `#exloli开启保存漫画` / `关闭保存漫画` | 本地保留开关 |
+| `#exloli查看推送标签` | 查看10个分类序号和开关 |
+| `#exloli开启推送标签6` / `关闭推送标签6` | 分类开关，至少保留1个分类 |
+| `#exloli设置推送关键词 词1,词2` | 修改默认查询关键词，空参数清空 |
+| `#exloli设置最低星级4` / `设置最大页码50` | 修改过滤条件 |
+| `#exloli设置表站` / `设置里站` | 默认站点 |
 
-```
-pnpm install --filter=exloli-plugin
-```
+搜索步骤60秒过期，翻页记录和本地编号快照1小时过期，按用户+会话隔离；各最多256份内存记录，重启清空。订阅和每个窗口的已发送编号持久保存。单个窗口失败不会丢失其他窗口的投递记录，失败窗口下周期重试；进程恰好在消息已发出但未落盘时崩溃，可能重复投递。
 
-## 插件配置
+## 文件、缓存与平台
 
-<details> <summary>如何获取Cookie</summary>
+文件保存在 `data/plugin_data/astrbot_plugin_exloli/comics/<画廊编号>/`。PDF缓存按画廊链接、打开密码、拥有者密码指纹和页数校验后复用。图片缺失、数量不符或文件校验失败时不发送缺页PDF。下载过程使用临时目录；本地删除、下载、发送持有同一把任务锁。封面只保存模糊版本。文件没有每日自动清理或容量淘汰；开启保留后使用删除命令维护空间。
 
-- 本插件功能是不符合中国大陆规定的，我们非常不建议你在国内平台使用，你可以使用 [TRSS-Yunzai](https://github.com/TimeRainStarSky/Yunzai) 将其使用在 `Discord` 等国外平台。
+OneBot V11搜索结果合并转发；其他平台使用文字分组。发送漫画采用 AstrBot 标准 File 组件，实际文件支持取决于适配器。AstrBot与NapCat等协议端分开部署时，需要共享文件路径，或正确配置 AstrBot 的文件回调地址；本插件不会自动复制文件到远端协议端。
 
-- 登录 [表站](https://forums.e-hentai.org/)，第一行中如果出现 **Welcome Guest ( Log In | Register )**，说明你还未登录，如果已有账号则选择 **Log In**, 如还未注册则选择**Register**。
-- 进入 [里站](https://exhentai.org/)，如果页面一片空白不要担心，那是因为cookie中的igneous无效，先尝试 **F12** 打开控制台，点击 **应用程序** ，再从侧边栏中点开Cookie，找到当前网站，接着删除所有Cookie（是里站不是表站！！！），尝试刷新页面。
-- 如果依然是空白可能是梯子有问题，请换节点继续尝试上面步骤。如果多次仍然获取不到 igneous 字段（19位字符串），可能是账号未获得里站权限。
+## 与原版的差异
 
-- 在 cookie 中找到需要的字段，使用锅巴插件后台登录填写。
+- 云崽/Redis/锅巴依赖替换为 AstrBot 配置与插件数据目录。
+- 帮助和本地目录改为文字，避免依赖云崽 Puppeteer 模板。
+- 使用本分支的带关键词交互搜索修复；默认选项真正继承插件设置。
+- 分类数组与分类位掩码统一，修复按错误下标删除分类；所有分页和本地操作检查管理员权限。
+- 自动推送首次建立基线、按会话确认发送状态；原版先更新全局时间戳可能漏发。
+- 标签中文翻译使用原项目随附的离线库。原版定时在线更新翻译库、Git自更新和重启命令不执行，统一随新版插件更新。
 
-</details>
+## 验证与来源
 
-## 功能列表
+本目录 `tests/` 包含模拟HTML、HTTP传输、生成的纯色图片及模拟AstrBot事件测试；测试不下载真实漫画。源码已按 v4.30.4 公开接口核对，但未使用真实账号、QQ协议端进行在线验收。
 
-请使用 `#exloli帮助` 获取完整帮助
+运行：在本插件目录内，用安装了依赖及 pytest、pytest-asyncio 的 Python 执行 `python -m pytest tests -q`。
 
-搜索指令（仅机器人主人可用）：
-
-- `#exloli搜索`：按提示依次输入关键词、分类、星级和站点。
-- `#exloli搜索 关键词`：直接填写关键词，随后从分类选择开始；多个关键词可用中文或英文逗号分隔。
-- 例如 `#exloli搜索 1` 会把 `1` 作为关键词，然后提示选择分类。
-
-- [x] 实时推送更新
-- [x] 自定义自动推送漫画标签
-- [x] 自定义自动推送搜索内容
-- [x] 搜索历史漫画
-- [x] 推送历史漫画
-- [x] 漫画本地存储
-
-## 常见问题
-
-如果发送 `#exloli搜索 1` 后日志只显示 `ExLoli-安全验证(checkProtocol)` 的“开始处理”，原版的搜索规则只匹配不带参数的 `#exloli搜索`，安全验证放行后没有搜索规则接手。这并不一定是安全验证卡住。本分支已支持附带关键词；更新前可先单独发送 `#exloli搜索`，再回复关键词。如果机器人提示尚未同意使用须知，请先阅读 [DISCLAIMER](./DISCLAIMER.md) 并按指引由主人确认。
-
-1. 为什么我使用推送命令后没有收到推送？
-   - 发送推送仅推送至所有开启了推送配置的群以及私聊。
-   - 日志中会即刻显示推送完成，本子内容将陆续推送至指定群聊。
-2. 为什么我配置过了推送，之前能推送现在不能？
-   - 在更换了机器人账号后需要再次配置。
-3. 账号配置是否应该全部填写
-   - 表站无需配置 cookie,漫画可自由查看，里站必填 ipb_member_id、ipb_pass_hash、igneous。
-4. 为什么我的账号没有 igneous（igneous 如何获取）
-   - 当你使用原生 ip 注册表站后，等待半个月将自动获得里站资格，当登录里站时将会看到 igneous，如果仍未获得可能是 ip 有问题，~~（图省事的话你可以考虑买一个账号）~~。
-5. igneous 现在统一改为 **19** 位字符串，并且有效期为一个季度，请及时刷新以及更新。
-
-## 支持与贡献
-
-如果你喜欢这个项目，请不妨点个 Star🌟，这是对开发者最大的动力， 当然，你可以对我 [爱发电](https://afdian.net/a/sumoqi) 赞助，呜咪~❤️
-
-有意见或者建议也欢迎提交 [Issues](https://github.com/erzaozi/exloli-plugin/issues) 和 [Pull requests](https://github.com/erzaozi/exloli-plugin/pulls)。
-
-## 许可证
-
-本项目使用 [GNU AGPLv3](https://choosealicense.com/licenses/agpl-3.0/) 作为开源许可证。
+本移植保留原项目 GNU AGPLv3 许可证及 `DISCLAIMER.md`。标签数据来源为原项目附带的 [EhTagTranslation/Database](https://github.com/EhTagTranslation/Database)，保留数据库的来源、版本元数据；没有复制云崽字体和插画资源。修改部分：AstrBot 接入、Python客户端、缓存、投递及离线测试。

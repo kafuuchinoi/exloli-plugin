@@ -1,0 +1,483 @@
+"""ExLoli main branch rewritten for AstrBot 4.30.4, AGPL-3.0-or-later."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+from pathlib import Path
+
+import astrbot.api.message_components as Comp
+from astrbot.api import AstrBotConfig, logger
+from astrbot.api.event import AstrMessageEvent, MessageChain, filter
+from astrbot.api.star import Context, Star, StarTools
+
+from .client import CATEGORIES, Client, search_url
+from .storage import Library, State, blocking
+
+AGREE = "我已完整阅读并承诺遵守《插件使用须知》全部条款"
+CATEGORY_PROMPT = "选择分类：默认 / 全选 / 逗号分隔序号\n" + "\n".join(
+    f"{i}. {k}" for i, k in enumerate(CATEGORIES, 1)
+)
+HELP = """ExLoli（AstrBot 管理员使用）
+#exloli搜索 [关键词]：交互选择分类、星级和站点
+#exloli上一页 / 下一页 / 第一页 / 最后一页
+#exloli推送1：下载并发送当前搜索第1项
+#exloli推送：向订阅窗口发送最新一项
+#exloli开启推送 / 关闭推送：管理当前会话订阅
+#exloli本地漫画 [页码]
+#exloli推送本地漫画1 / 推送所有本地漫画
+#exloli删除本地漫画1,2 / 删除全部本地漫画
+#exloli开启/关闭发送漫画、保存漫画
+#exloli查看推送标签 / 开启推送标签6 / 关闭推送标签6
+#exloli设置推送关键词 关键词1,关键词2
+#exloli设置最低星级4 / 设置最大页码50 / 设置表站 / 设置里站
+账号、代理、PDF拥有者密码请在插件配置面板设置。
+搜索和本地编号仅在当前列表中有效。PDF打开密码为画廊编号。"""
+
+
+class ExLoli(Star):
+    def __init__(self, context: Context, config: AstrBotConfig):
+        super().__init__(context)
+        self.config = config
+        self.root = Path(StarTools.get_data_dir("astrbot_plugin_exloli"))
+        self.state = State(self.root / "state.json")
+        self.library = Library(self.root / "comics", Path(__file__).parent / "tags.json")
+        self.sessions = {}
+        self.wizards = {}
+        self.local_views = {}
+        self.busy = set()
+        self.lock = asyncio.Lock()
+        self.active = set()
+        self.closing = False
+        self.timer = None
+        self.settings()  # Fail loading on an invalid configuration.
+
+    def settings(self):
+        cfg = dict(self.config)
+        if (
+            not isinstance(cfg["category"], list)
+            or not cfg["category"]
+            or any(c not in CATEGORIES for c in cfg["category"])
+        ):
+            raise ValueError("category 必须包含有效分类")
+        if not 0 <= int(cfg["f_srdd"]) <= 5 or not 1 <= int(cfg["max_pages"]) <= 2000:
+            raise ValueError("星级应为0–5，最大页数应为1–2000")
+        if not 60 <= int(cfg["poll_seconds"]) <= 86400:
+            raise ValueError("轮询间隔应为60–86400秒")
+        return cfg
+
+    async def initialize(self):
+        self.timer = asyncio.create_task(self._poll())
+
+    async def terminate(self):
+        self.closing = True
+        if self.timer:
+            self.timer.cancel()
+            await asyncio.gather(self.timer, return_exceptions=True)
+        if self.active:
+            await asyncio.gather(*self.active, return_exceptions=True)
+
+    @staticmethod
+    async def say(event, text):
+        await event.send(event.plain_result(text))
+
+    def key(self, event):
+        return str(event.unified_msg_origin), str(event.get_sender_id())
+
+    def remember(self, store, key, value, ttl):
+        now = time.monotonic()
+        for old in [k for k, (expiry, _) in store.items() if expiry <= now]:
+            del store[old]
+        if len(store) >= 256 and key not in store:
+            del store[next(iter(store))]
+        store[key] = (now + ttl, value)
+
+    def get(self, store, key):
+        entry = store.get(key)
+        if entry and entry[0] > time.monotonic():
+            return entry[1]
+        store.pop(key, None)
+        return None
+
+    def setting(self, key, value):
+        previous = self.config[key]
+        self.config[key] = value
+        try:
+            self.settings()
+            self.config.save_config()
+        except Exception:
+            self.config[key] = previous
+            raise
+
+    @filter.regex(r"^[#/]?exloli[\s\S]*$|^我已完整阅读并承诺遵守《插件使用须知》全部条款$")
+    async def command(self, event: AstrMessageEvent):
+        event.stop_event()
+        if self.closing:
+            return
+        if not event.is_admin():
+            await self.say(event, "此插件仅供 AstrBot 管理员使用")
+            return
+        key = self.key(event)
+        if key in self.busy:
+            await self.say(event, "当前操作尚未完成，请稍后再试")
+            return
+        self.busy.add(key)
+        task = asyncio.current_task()
+        self.active.add(task)
+        try:
+            await self.dispatch(event)
+        except ValueError as exc:
+            await self.say(event, str(exc))
+        except Exception:
+            logger.exception("ExLoli 操作失败")
+            await self.say(event, "操作失败，请检查日志、网络、账号及协议端文件权限")
+        finally:
+            self.active.discard(task)
+            self.busy.discard(key)
+
+    async def dispatch(self, event):
+        text = event.get_message_str().strip()
+        if text == AGREE:
+            self.setting("accepted_terms", True)
+            await self.say(event, "已记录使用须知确认")
+            return
+        text = re.sub(r"^[#/]?exloli", "", text).strip()
+        if text == "帮助":
+            await self.say(event, HELP)
+            return
+        if not self.settings()["accepted_terms"]:
+            await self.say(event, "请阅读插件目录 DISCLAIMER.md；由管理员发送：" + AGREE)
+            return
+        key = self.key(event)
+        if text.startswith("搜索"):
+            words = text[2:].strip()
+            wizard = {"step": 1, "search_param": re.split("[,，]", words)} if words else {"step": 0}
+            self.remember(self.wizards, key, wizard, 60)
+            await self.say(
+                event,
+                CATEGORY_PROMPT if words else "输入关键词（逗号分隔），或 默认 / 无；取消可退出",
+            )
+        elif text in {"上一页", "下一页", "第一页", "最后一页"}:
+            page = self.get(self.sessions, key)
+            direction = {"上一页": "prev", "下一页": "next", "第一页": "first", "最后一页": "last"}[
+                text
+            ]
+            if not page or not page.get(direction):
+                raise ValueError("没有有效搜索记录，或当前页没有该方向的链接")
+            await self.search(event, page[direction])
+        elif text in {"开启推送", "关闭推送"}:
+            target = str(event.unified_msg_origin)
+            targets = self.state.value["targets"]
+            if text.startswith("开启") and target not in targets:
+                targets.append(target)
+            elif text.startswith("关闭") and target in targets:
+                targets.remove(target)
+                self.state.value["seen"].pop(target, None)
+            self.state.save()
+            await self.say(event, "已" + text)
+        elif text.startswith("推送本地漫画") or text == "推送所有本地漫画":
+            async with self.lock:
+                comics = (
+                    self.local_selection(event, text.removeprefix("推送本地漫画"))
+                    if text != "推送所有本地漫画"
+                    else self.library.listing()
+                )
+                for comic in comics:
+                    await self.deliver(
+                        str(event.unified_msg_origin),
+                        comic,
+                        self.library.folder(comic["id"]) / (comic["id"] + ".pdf"),
+                    )
+                await self.say(event, f"已处理 {len(comics)} 项")
+        elif text.startswith("本地漫画"):
+            async with self.lock:
+                comics = self.library.listing()
+                number = text[4:].strip().replace("第", "").replace("页", "") or "1"
+                if not number.isdigit() or not 1 <= int(number) <= max(1, (len(comics) + 19) // 20):
+                    raise ValueError("本地列表页码无效")
+                self.remember(self.local_views, key, comics, 3600)
+                start = (int(number) - 1) * 20
+                await self.say(
+                    event,
+                    "\n".join(
+                        f"{i + 1}. {c['title']} ({c['id']})"
+                        for i, c in enumerate(comics)
+                        if start <= i < start + 20
+                    )
+                    or "本地漫画为空",
+                )
+        elif text.startswith("删除"):
+            async with self.lock:
+                comics = (
+                    self.library.listing()
+                    if text == "删除全部本地漫画"
+                    else self.local_selection(event, text.removeprefix("删除本地漫画"))
+                )
+                for comic in comics:
+                    await blocking(self.library.delete, comic["id"])
+                self.local_views.clear()
+                await self.say(event, f"已删除 {len(comics)} 项")
+        elif re.fullmatch(r"推送\s*\d*", text):
+            index = text[2:].strip()
+            if index:
+                page = self.get(self.sessions, key)
+                if not page or not 1 <= int(index) <= len(page["comicList"]):
+                    raise ValueError("请先搜索，并指定当前结果列表中的有效序号")
+                async with self.lock:
+                    await self.prepare_send(
+                        page["comicList"][int(index) - 1], [str(event.unified_msg_origin)]
+                    )
+            else:
+                await self.push_once(manual=True)
+                await self.say(event, "手动推送完成")
+        elif text == "查看推送标签":
+            await self.say(
+                event,
+                "\n".join(
+                    f"{i}. {cat}: {cat in self.settings()['category']}"
+                    for i, cat in enumerate(CATEGORIES, 1)
+                ),
+            )
+        elif match := re.fullmatch(r"(开启|关闭)(发送漫画|保存漫画|推送标签\d+)", text):
+            enabled = match[1] == "开启"
+            if match[2].startswith("推送标签"):
+                i = int(match[2][4:])
+                if not 1 <= i <= 10:
+                    raise ValueError("分类序号为1–10")
+                cats = set(self.settings()["category"])
+                (cats.add if enabled else cats.discard)(list(CATEGORIES)[i - 1])
+                self.setting("category", [c for c in CATEGORIES if c in cats])
+            else:
+                self.setting("push_pic" if match[2] == "发送漫画" else "local_save", enabled)
+            await self.say(event, "设置已保存")
+        elif text.startswith("设置推送关键词"):
+            self.setting(
+                "search_param",
+                [
+                    v.strip()
+                    for v in re.split("[,，]", text.removeprefix("设置推送关键词"))
+                    if v.strip()
+                ],
+            )
+            await self.say(event, "关键词已保存")
+        elif match := re.fullmatch(r"设置(最低星级|最大页码)\s*(\d+)", text):
+            self.setting("f_srdd" if match[1] == "最低星级" else "max_pages", int(match[2]))
+            await self.say(event, "设置已保存")
+        elif text in {"设置表站", "设置里站"}:
+            self.setting("isEx", text == "设置里站")
+            await self.say(event, "站点已设置")
+        elif "更新" in text:
+            await self.say(
+                event, "请通过 AstrBot 插件管理安装新版；标签翻译使用随插件附带的离线数据库"
+            )
+        else:
+            await self.say(event, "账号、代理与密码请通过插件面板配置；其他指令见 #exloli帮助")
+
+    def local_selection(self, event, indices):
+        comics = self.get(self.local_views, self.key(event))
+        if comics is None:
+            raise ValueError("请先查看 #exloli本地漫画，确保序号对应当前列表")
+        parts = re.split("[,，]", indices.strip())
+        if not parts or any(not v.isdigit() or not 1 <= int(v) <= len(comics) for v in parts):
+            raise ValueError("本地序号无效")
+        return [comics[i - 1] for i in sorted({int(v) for v in parts})]
+
+    @filter.event_message_type(filter.EventMessageType.ALL)
+    async def wizard(self, event: AstrMessageEvent):
+        key = self.key(event)
+        wizard = self.get(self.wizards, key)
+        text = event.get_message_str().strip()
+        if not wizard or re.match(r"^[#/]?exloli", text) or self.closing or key in self.busy:
+            return
+        if not event.is_admin():
+            self.wizards.pop(key, None)
+            return
+        event.stop_event()
+        if text == "取消":
+            self.wizards.pop(key, None)
+            await self.say(event, "已取消搜索")
+            return
+        self.busy.add(key)
+        task = asyncio.current_task()
+        self.active.add(task)
+        try:
+            cfg = self.settings()
+            step = wizard["step"]
+            if step == 0:
+                wizard["search_param"] = (
+                    cfg["search_param"]
+                    if text == "默认"
+                    else ([] if text == "无" else re.split("[,，]", text))
+                )
+                prompt = CATEGORY_PROMPT
+            elif step == 1:
+                if text == "默认":
+                    wizard["category"] = cfg["category"]
+                elif text == "全选":
+                    wizard["category"] = list(CATEGORIES)
+                else:
+                    parts = re.split("[,，]", text)
+                    if any(not p.isdigit() or not 1 <= int(p) <= 10 for p in parts):
+                        raise ValueError("分类请输入1–10序号，或 默认 / 全选")
+                    wizard["category"] = [list(CATEGORIES)[int(p) - 1] for p in parts]
+                prompt = "请输入最低星级0–5，或 默认"
+            elif step == 2:
+                if text != "默认" and (not text.isdigit() or not 0 <= int(text) <= 5):
+                    raise ValueError("星级请输入0–5，或 默认")
+                wizard["f_srdd"] = cfg["f_srdd"] if text == "默认" else int(text)
+                prompt = "是否使用里站？是 / 否 / 默认"
+            else:
+                if text not in {"是", "否", "默认"}:
+                    raise ValueError("请回复 是 / 否 / 默认")
+                wizard["isEx"] = cfg["isEx"] if text == "默认" else text == "是"
+                await self.search(
+                    event, search_url(cfg, **{k: v for k, v in wizard.items() if k != "step"})
+                )
+                self.wizards.pop(key, None)
+                return
+            wizard["step"] += 1
+            self.remember(self.wizards, key, wizard, 60)
+            await self.say(event, prompt)
+        except ValueError as exc:
+            await self.say(event, str(exc))
+        except Exception:
+            logger.exception("ExLoli 交互搜索失败")
+            await self.say(event, "搜索失败，请检查网络及 Cookie；可重试或取消")
+        finally:
+            self.busy.discard(key)
+            self.active.discard(task)
+
+    async def search(self, event, url):
+        page = await Client(self.settings()).search(url)
+        nodes = [
+            Comp.Node(
+                uin=str(event.get_self_id()),
+                name="ExLoli 搜索",
+                content=[
+                    Comp.Plain(
+                        f"{i + 1}. {c['title']}\n页数：{c['pages']}\n{c['posted']}\n{c['link']}"
+                    )
+                ],
+            )
+            for i, c in enumerate(page["comicList"])
+        ]
+        if nodes:
+            if event.get_platform_name() == "aiocqhttp":
+                await event.send(event.chain_result([Comp.Nodes(nodes)]))
+            else:
+                for start in range(0, len(nodes), 5):
+                    await self.say(
+                        event, "\n\n".join(n.content[0].text for n in nodes[start : start + 5])
+                    )
+            self.remember(self.sessions, self.key(event), page, 3600)
+        else:
+            await self.say(event, "没有搜索结果（或页面布局/账号权限不匹配）")
+
+    async def deliver(self, origin, comic, pdf):
+        cfg = self.settings()
+        chain = []
+        cover = self.library.folder(comic["id"]) / "cover.jpg"
+        if cover.exists():
+            chain.append(Comp.Image.fromFileSystem(str(cover)))
+        tags = comic.get("tags_translated", comic.get("tags", {}))
+        chain.append(
+            Comp.Plain(
+                f"{comic['title']}\n页数：{comic['pages']}\n{comic['link']}\n"
+                + "\n".join(f"{k}: {', '.join(v)}" for k, v in tags.items())
+            )
+        )
+        await self.send_chain(origin, MessageChain(chain))
+        if cfg["push_pic"]:
+            if not pdf.exists():
+                raise ValueError("本地 PDF 不存在")
+            # File component supports each platform's own file transfer/callback mechanism.
+            await self.send_chain(origin, MessageChain([Comp.File(file=str(pdf), name=pdf.name)]))
+
+    async def send_chain(self, origin, chain):
+        transfer = asyncio.create_task(self.context.send_message(origin, chain))
+        try:
+            result = await asyncio.shield(transfer)
+            if result is False:
+                raise ValueError("目标消息平台不可用，未确认投递成功")
+        except asyncio.CancelledError:
+            while not transfer.done():
+                try:
+                    await asyncio.shield(transfer)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:
+                    break
+            if not transfer.cancelled():
+                transfer.exception()
+            raise
+
+    async def prepare_send(self, comic, targets):
+        cfg = self.settings()
+        if comic.get("pages", 0) > cfg["max_pages"]:
+            raise ValueError("画廊超过页数限制")
+        info, pdf = await self.library.prepare(Client(cfg), comic, cfg["password"])
+        for target in targets:
+            await self.deliver(target, info, pdf)
+        if not cfg["local_save"]:
+            await blocking(self.library.delete, info["id"])
+
+    async def push_once(self, manual=False):
+        cfg = self.settings()
+        targets = list(self.state.value["targets"])
+        if not cfg["accepted_terms"] or not targets:
+            if manual:
+                raise ValueError("请先确认使用须知，并在目标会话开启推送")
+            return
+        async with self.lock:
+            page = await Client(cfg).search(search_url(cfg))
+            candidates = [c for c in page["comicList"] if 0 < c["pages"] <= cfg["max_pages"]]
+            if manual and not candidates:
+                raise ValueError("没有找到符合页数限制的漫画")
+            failures = False
+            if manual:
+                candidates = candidates[:1]
+            # Baseline on the first automatic poll, avoiding a backfill flood.
+            baseline = [t for t in targets if t not in self.state.value["seen"]]
+            for target in baseline:
+                retry_ids = {c["id"] for c in candidates} if manual else set()
+                self.state.value["seen"][target] = [
+                    c["id"] for c in page["comicList"] if c["id"] not in retry_ids
+                ]
+            self.state.save()
+            for comic in reversed(candidates):
+                pending = (
+                    targets
+                    if manual
+                    else [
+                        t for t in targets if comic["id"] not in self.state.value["seen"].get(t, [])
+                    ]
+                )
+                if not pending:
+                    continue
+                info, pdf = await self.library.prepare(Client(cfg), comic, cfg["password"])
+                all_sent = True
+                for target in pending:
+                    try:
+                        await self.deliver(target, info, pdf)
+                        seen = self.state.value["seen"].setdefault(target, [])
+                        self.state.value["seen"][target] = (seen + [comic["id"]])[-2000:]
+                        self.state.save()
+                    except Exception:
+                        all_sent = False
+                        failures = True
+                        logger.exception("ExLoli 订阅窗口发送失败，下次重试")
+                if all_sent and not cfg["local_save"]:
+                    await blocking(self.library.delete, info["id"])
+            if manual and failures:
+                raise ValueError("部分窗口发送失败，已保留文件与重试状态，请检查日志")
+
+    async def _poll(self):
+        while True:
+            await asyncio.sleep(self.settings()["poll_seconds"])
+            if not self.settings()["auto_push"]:
+                continue
+            try:
+                await self.push_once()
+            except Exception:
+                logger.exception("ExLoli 定时推送失败，下个周期重试")

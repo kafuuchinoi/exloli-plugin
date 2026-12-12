@@ -1,0 +1,364 @@
+import asyncio
+import importlib
+import json
+import logging
+import sys
+import types
+from io import BytesIO
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from urllib.parse import parse_qs, urlparse
+
+import httpx
+import pikepdf
+import pytest
+from astrbot_plugin_exloli.client import Client, parse_page, search_url, site_url
+from astrbot_plugin_exloli.storage import Library, State, export_pdf, valid_pdf
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def defaults():
+    schema = json.loads((ROOT / "_conf_schema.json").read_text("utf-8"))
+    cfg = {k: v.get("default") for k, v in schema.items()}
+    cfg["ex_account"] = {k: "" for k in schema["ex_account"]["items"]}
+    return cfg
+
+
+def jpeg():
+    out = BytesIO()
+    with Image.new("RGB", (20, 30), "white") as image:
+        image.save(out, "JPEG")
+    return out.getvalue()
+
+
+def gallery():
+    return dict(id="123", link="https://e-hentai.org/g/123/abc/", title="test", pages=2)
+
+
+def test_category_mask_and_keywords():
+    cfg = defaults()
+    params = parse_qs(urlparse(search_url(cfg, search_param=["two words", "one"])).query)
+    assert params["f_cats"] == ["767"]
+    assert params["f_search"] == ["two words,one"]
+    with pytest.raises(ValueError):
+        search_url(cfg, category=[])
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://e-hentai.org/",
+        "https://evil.test/",
+        "https://exhentai.org.evil.test/",
+        "https://user@exhentai.org/",
+    ],
+)
+def test_invalid_navigation_refused(url):
+    with pytest.raises(ValueError):
+        site_url(url)
+
+
+def test_compact_search_parser_dedup_and_relative_pagination():
+    html = """<table class="itg gltc"><tr><td><img data-src="https://cdn.example/cover.jpg"></td><td><a href="/g/123/abc/"><div class="glink">A &amp; B</div></a></td><td><div id="posted_123">2026-12-11 00:00</div>2 pages<div class="ir" style="background-position:-16px -21px"></div></td></tr></table><a id="dnext" href="/?next=123">Next</a>"""
+    page = parse_page(html, "https://e-hentai.org/")
+    assert page["comicList"][0]["pages"] == 2
+    assert page["comicList"][0]["star"] == 3.5
+    assert page["comicList"][0]["title"] == "A & B"
+    assert page["next"] == "https://e-hentai.org/?next=123"
+
+
+@pytest.mark.asyncio
+async def test_http_cookie_does_not_leak_to_cover_cdn():
+    seen = []
+
+    async def handler(req):
+        seen.append(req)
+        return httpx.Response(200, content=b"test")
+
+    cfg = defaults()
+    cfg["ex_account"] = dict(ipb_member_id="1", ipb_pass_hash="hash", igneous="abc")
+    client = Client(cfg, httpx.MockTransport(handler))
+    await client.html("https://exhentai.org/")
+    await client.image("https://cdn.example/a.jpg")
+    assert "igneous=abc" in seen[0].headers["cookie"]
+    assert "cookie" not in seen[1].headers
+
+
+@pytest.mark.asyncio
+async def test_gallery_detail_rejects_missing_page():
+    html = '<div id="gdt"><a href="/s/abc/123-1">1</a></div><div id="gdd"><table><tr><td>Length:</td><td>2 pages</td></tr></table></div>'
+    client = Client(defaults(), httpx.MockTransport(lambda req: httpx.Response(200, text=html)))
+    with pytest.raises(ValueError, match="数量"):
+        await client.detail(gallery())
+
+
+def test_real_pdf_encryption_order_and_page_count(tmp_path):
+    target = tmp_path / "test.pdf"
+    export_pdf([jpeg(), jpeg()], target, "123", "owner")
+    assert valid_pdf(target, "123", 2)
+    assert not valid_pdf(target, "bad", 2)
+    assert not valid_pdf(target, "123", 1)
+    with pikepdf.open(target, password="owner") as pdf:
+        assert len(pdf.pages) == 2
+
+
+@pytest.fixture
+def library(tmp_path):
+    tags = tmp_path / "tags.json"
+    tags.write_text('{"data": []}')
+    return Library(tmp_path / "comics", tags)
+
+
+@pytest.mark.asyncio
+async def test_library_cache_reuse_and_password_change(library):
+    client = SimpleNamespace(
+        detail=AsyncMock(return_value=(gallery(), ["one", "two"])),
+        picture=AsyncMock(return_value=jpeg()),
+    )
+    info, path = await library.prepare(client, gallery(), "owner")
+    assert valid_pdf(path, "123", 2)
+    assert "owner_password" not in info
+    await library.prepare(client, gallery(), "owner")
+    assert client.detail.await_count == 1
+    await library.prepare(client, gallery(), "new-owner")
+    assert client.detail.await_count == 2
+    assert library.listing()[0]["id"] == "123"
+
+
+@pytest.mark.asyncio
+async def test_failed_download_publishes_no_partial_library(library):
+    client = SimpleNamespace(
+        detail=AsyncMock(return_value=(gallery(), ["one", "two"])),
+        picture=AsyncMock(side_effect=[jpeg(), OSError("missing")]),
+    )
+    with pytest.raises(OSError):
+        await library.prepare(client, gallery(), "owner")
+    assert not library.listing()
+    assert not list(library.root.glob(".download-*"))
+
+
+def test_path_traversal_and_corrupt_state_refused(library, tmp_path):
+    with pytest.raises(ValueError):
+        library.delete("../elsewhere")
+    state = tmp_path / "state.json"
+    state.write_text("broken")
+    with pytest.raises(ValueError):
+        State(state)
+    assert state.read_text() == "broken"
+
+
+class Component:
+    def __init__(self, text=None, **kwargs):
+        self.text = text
+        self.__dict__.update(kwargs)
+
+
+class Event:
+    def __init__(self, text, admin=True, origin="qq:GroupMessage:1", user="1"):
+        self.text, self.admin = text, admin
+        self.unified_msg_origin, self.user = origin, user
+        self.sent = []
+
+    def get_message_str(self):
+        return self.text
+
+    def is_admin(self):
+        return self.admin
+
+    def get_sender_id(self):
+        return self.user
+
+    def get_self_id(self):
+        return "999"
+
+    def get_platform_name(self):
+        return "aiocqhttp"
+
+    def stop_event(self):
+        pass
+
+    def plain_result(self, text):
+        return text
+
+    def chain_result(self, chain):
+        return chain
+
+    async def send(self, result):
+        self.sent.append(result)
+
+
+@pytest.fixture
+def plugin(tmp_path, monkeypatch):
+    for name in [
+        "astrbot",
+        "astrbot.api",
+        "astrbot.api.event",
+        "astrbot.api.star",
+        "astrbot.api.message_components",
+    ]:
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    api = sys.modules["astrbot.api"]
+    api.AstrBotConfig = dict
+    api.logger = logging.getLogger("test")
+    components = sys.modules["astrbot.api.message_components"]
+    api.message_components = components
+    components.Plain = components.Node = components.File = Component
+    components.Nodes = lambda nodes: nodes
+    components.Image = SimpleNamespace(fromFileSystem=lambda path: path)
+    event_module = sys.modules["astrbot.api.event"]
+    event_module.AstrMessageEvent = Event
+    event_module.MessageChain = lambda chain: chain
+    event_module.filter = SimpleNamespace(
+        regex=lambda *a, **k: lambda f: f,
+        event_message_type=lambda *a, **k: lambda f: f,
+        EventMessageType=SimpleNamespace(ALL="all"),
+    )
+    star = sys.modules["astrbot.api.star"]
+
+    class Star:
+        def __init__(self, context):
+            self.context = context
+
+    star.Star, star.Context = Star, object
+    star.StarTools = SimpleNamespace(get_data_dir=lambda name: tmp_path)
+    name = "astrbot_plugin_exloli.main"
+    monkeypatch.delitem(sys.modules, name, raising=False)
+    module = importlib.import_module(name)
+
+    class Config(dict):
+        def save_config(self):
+            pass
+
+    cfg = Config(defaults())
+    cfg["accepted_terms"] = True
+    p = module.ExLoli(SimpleNamespace(send_message=AsyncMock(return_value=True)), cfg)
+    yield p
+    sys.modules.pop(name, None)
+
+
+@pytest.mark.asyncio
+async def test_admin_gate_applies_to_local_delete(plugin):
+    plugin.library.delete = lambda gid: pytest.fail("must not delete")
+    event = Event("#exloli删除全部本地漫画", admin=False)
+    await plugin.command(event)
+    assert "管理员" in event.sent[-1]
+
+
+@pytest.mark.asyncio
+async def test_interactive_keyword_and_defaults(plugin):
+    event = Event("#exloli搜索 two words")
+    await plugin.command(event)
+    assert plugin.get(plugin.wizards, plugin.key(event))["search_param"] == ["two words"]
+    assert "分类" in event.sent[-1]
+    event.text = "默认"
+    await plugin.wizard(event)
+    event.text = "bad"
+    await plugin.wizard(event)
+    assert "星级" in event.sent[-1]
+    event.text = "默认"
+    await plugin.wizard(event)
+    plugin.search = AsyncMock()
+    event.text = "否"
+    await plugin.wizard(event)
+    query = parse_qs(urlparse(plugin.search.await_args.args[1]).query)
+    assert query["f_srdd"] == ["4"]
+    assert query["f_cats"] == ["767"]
+    assert not plugin.wizards
+
+
+@pytest.mark.asyncio
+async def test_keywords_not_truncated_and_settings_persist(plugin):
+    event = Event("#exloli设置推送关键词 abc,def")
+    await plugin.command(event)
+    assert plugin.config["search_param"] == ["abc", "def"]
+    event.text = "#exloli设置最低星级99"
+    await plugin.command(event)
+    assert plugin.config["f_srdd"] == 4
+
+
+@pytest.mark.asyncio
+async def test_push_baseline_and_failed_target_retry(plugin, monkeypatch):
+    module = sys.modules["astrbot_plugin_exloli.main"]
+    current = gallery()
+    fake = SimpleNamespace(search=AsyncMock(return_value={"comicList": [current]}))
+    monkeypatch.setattr(module, "Client", lambda cfg: fake)
+    plugin.state.value["targets"] = ["target-a", "target-b"]
+    plugin.library.prepare = AsyncMock(return_value=(current, Path("file.pdf")))
+    plugin.library.delete = lambda gid: None
+    plugin.deliver = AsyncMock(side_effect=[None, OSError("failure")])
+    await plugin.push_once()
+    plugin.deliver.assert_not_awaited()
+    current["id"] = "124"
+    await plugin.push_once()
+    assert "124" in plugin.state.value["seen"]["target-a"]
+    assert "124" not in plugin.state.value["seen"]["target-b"]
+    plugin.deliver.side_effect = None
+    await plugin.push_once()
+    assert plugin.deliver.await_args.args[0] == "target-b"
+    assert plugin.deliver.await_count == 3
+
+
+@pytest.mark.asyncio
+async def test_send_false_is_failure(plugin):
+    plugin.context.send_message.return_value = False
+    with pytest.raises(ValueError):
+        await plugin.send_chain("missing", [])
+
+
+@pytest.mark.asyncio
+async def test_cancellation_waits_for_platform_upload(plugin):
+    started, finish = asyncio.Event(), asyncio.Event()
+
+    async def send(*args):
+        started.set()
+        await finish.wait()
+        return True
+
+    plugin.context.send_message.side_effect = send
+    task = asyncio.create_task(plugin.send_chain("target", []))
+    await started.wait()
+    task.cancel()
+    await asyncio.sleep(0)
+    assert not task.done()
+    finish.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+@pytest.mark.asyncio
+async def test_manual_push_first_preserves_failed_delivery_for_retry(plugin, monkeypatch):
+    module = sys.modules["astrbot_plugin_exloli.main"]
+    first, older = gallery(), gallery() | {"id": "122"}
+    fake = SimpleNamespace(search=AsyncMock(return_value={"comicList": [first, older]}))
+    monkeypatch.setattr(module, "Client", lambda cfg: fake)
+    plugin.state.value["targets"] = ["target"]
+    plugin.library.prepare = AsyncMock(return_value=(first, Path("file.pdf")))
+    plugin.deliver = AsyncMock(side_effect=OSError("failure"))
+    with pytest.raises(ValueError, match="部分窗口"):
+        await plugin.push_once(manual=True)
+    assert "122" in plugin.state.value["seen"]["target"]
+    assert "123" not in plugin.state.value["seen"]["target"]
+
+
+@pytest.mark.asyncio
+async def test_all_thumbnail_pages_are_visited_with_zero_based_index():
+    first = '<div id="gdt"><a href="/s/a/123-1">1</a></div><div id="gdd"><table><tr><td>Length:</td><td>3 pages</td></tr></table></div><table class="ptt"><tr><td><a href="?p=2">last</a></td></tr></table>'
+    requests = []
+
+    def handler(req):
+        requests.append(str(req.url))
+        index = parse_qs(req.url.query.decode()).get("p", ["0"])[0]
+        return httpx.Response(
+            200,
+            text=first
+            if index == "0"
+            else f'<div id="gdt"><a href="/s/a/123-{int(index) + 1}">x</a></div>',
+        )
+
+    info, links = await Client(defaults(), httpx.MockTransport(handler)).detail(gallery())
+    assert len(links) == info["pages"] == 3
+    assert any("p=1" in url for url in requests)
+    assert any("p=2" in url for url in requests)

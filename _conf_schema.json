@@ -1,0 +1,88 @@
+{
+  "accepted_terms": {
+    "type": "bool",
+    "description": "已阅读并确认随附的使用须知",
+    "default": false
+  },
+  "ex_account": {
+    "type": "object",
+    "description": "里站账号 Cookie",
+    "items": {
+      "ipb_member_id": {
+        "type": "string",
+        "default": "",
+        "description": "ipb_member_id"
+      },
+      "ipb_pass_hash": {
+        "type": "string",
+        "default": "",
+        "description": "ipb_pass_hash"
+      },
+      "igneous": {
+        "type": "string",
+        "default": "",
+        "description": "igneous"
+      }
+    }
+  },
+  "category": {
+    "type": "list",
+    "description": "启用分类，填写英文分类名",
+    "default": [
+      "NonH"
+    ],
+    "hint": "Doujinshi, Manga, ArtistCG, GameCG, Western, NonH, ImageSet, Cosplay, AsianPorn, Misc"
+  },
+  "search_param": {
+    "type": "list",
+    "description": "默认搜索关键词",
+    "default": [
+      "genshin"
+    ]
+  },
+  "f_srdd": {
+    "type": "int",
+    "description": "最低星级0-5",
+    "default": 4
+  },
+  "max_pages": {
+    "type": "int",
+    "description": "漫画图片页数上限1-2000",
+    "default": 50
+  },
+  "isEx": {
+    "type": "bool",
+    "description": "默认使用里站",
+    "default": false
+  },
+  "proxy": {
+    "type": "string",
+    "description": "代理URL，可留空使用系统环境",
+    "default": ""
+  },
+  "password": {
+    "type": "string",
+    "description": "PDF拥有者密码",
+    "default": "114514"
+  },
+  "push_pic": {
+    "type": "bool",
+    "description": "消息附带PDF文件",
+    "default": false
+  },
+  "local_save": {
+    "type": "bool",
+    "description": "成功发送后保留本地漫画",
+    "default": false
+  },
+  "auto_push": {
+    "type": "bool",
+    "description": "自动轮询已订阅会话",
+    "default": true
+  },
+  "poll_seconds": {
+    "type": "int",
+    "description": "轮询间隔秒数60-86400",
+    "default": 300
+  }
+}
