@@ -5,7 +5,7 @@
 
 ## 安装
 
-GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.1.1 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.1.1)。仓库的 `main` 分支仍是云崽版本。
+GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.com/kafuuchinoi/exloli-plugin/tree/codex/astrbot)。安装包见 [AstrBot v1.1.2 发布页](https://github.com/kafuuchinoi/exloli-plugin/releases/tag/astrbot-v1.1.2)。仓库的 `main` 分支仍是云崽版本。
 
 在 AstrBot「插件 → 安装插件 → 文件上传」导入 `astrbot_plugin_exloli.zip`，等待依赖安装，重载插件。手动安装时将本目录放在 `data/plugins/astrbot_plugin_exloli/`，用 AstrBot 的 Python 安装 `requirements.txt`。需要 Python >=3.11；AstrBot 本身的 Python 要求以其发布说明为准。
 
@@ -44,6 +44,8 @@ GitHub 上的 AstrBot 版本维护在 [`codex/astrbot` 分支](https://github.co
 搜索、翻页和详情页遇到网络连接异常、超时、远端协议错误或 HTTP 408、502、503、504 时，会等待 1 秒、2 秒各重试一次。消息发送不会随之重复。
 
 ## 自然语言调用
+
+默认开启 natural_search。群内 @机器人 并发送“帮我搜一下东方 Project 的漫画”会直接调用 ExLoli 搜索 touhou，无需模型选择工具。仅匹配明确的搜漫画句式，保留原有权限、使用须知及冷却限制。关闭此开关后仍可由模型选择工具。
 
 管理员确认使用须知后，可在支持工具调用的模型中启用 `exloli_gallery`。如果使用工具白名单，请将它加入当前人格的可用工具。配置项 `enable_llm_tool` 默认开启，关闭后拒绝模型调用，手动指令仍可使用。
 

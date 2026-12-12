@@ -192,7 +192,7 @@ class ExLoli(Star):
 
     @filter.llm_tool(name="exloli_gallery")
     async def exloli_gallery(self, event: AstrMessageEvent, action: str, value: str):
-        """用户明确要求使用 ExLoli 搜漫画、翻页、查看详情或发送当前页作品时调用。每次只执行一项，插件直接回复当前会话。普通聊天或其他搜索不要调用。
+        """用户要搜漫画、找漫画、浏览漫画列表时优先使用本工具，无需说出插件名。例如“帮我搜一下东方 Project 的漫画”使用 search 和 touhou。也可翻页、查看详情或发送当前页作品。查询作者、出版资料或网页时不要调用。每次只执行一项，插件直接回复当前会话。普通聊天或其他搜索不要调用。
 
         Args:
             action(string): search 搜索，page 翻页，detail 详情，send 仅在用户明确要求发送指定项时使用。
@@ -445,12 +445,52 @@ class ExLoli(Star):
             raise ValueError("本地序号无效")
         return [comics[i - 1] for i in sorted({int(v) for v in parts})]
 
+    async def natural_search(self, event, text):
+        if not self.config.get("natural_search", True) or not self.config.get(
+            "enable_llm_tool", True
+        ):
+            return
+        if not re.search(r"漫画[。！？!?～~]*$", text):
+            return
+        if event.get_group_id():
+            if not any(
+                isinstance(part, Comp.At) and str(part.qq) == str(event.get_self_id())
+                for part in event.get_messages()
+            ):
+                return
+        match = re.fullmatch(
+            r"(?:请)?(?:帮我|给我|麻烦你)?(?:搜一下|搜索一下|搜搜|搜索|搜|找一下|找找|找)\s*(.{1,80}?)\s*的?漫画[。！？!?～~]*",
+            text,
+        )
+        if not match:
+            return
+        query = match[1].strip()
+        if not query or re.search(
+            r"资料|网页|百度|百科|作者|出版|历史|新闻|介绍|官网|https?://", query
+        ):
+            return
+        if not self.role(event) or (
+            not event.is_admin() and not self.config.get("member_ai", False)
+        ):
+            return
+        if re.fullmatch(r"(?:东方|東方|touhou)\s*(?:project)?", query, re.I):
+            query = "touhou"
+        event.stop_event()
+        result = await self.exloli_gallery(event, "search", query)
+        if result:
+            await self.say(event, result)
+
     @filter.event_message_type(filter.EventMessageType.ALL)
     async def wizard(self, event: AstrMessageEvent):
         key = self.key(event)
         wizard = self.get(self.wizards, key)
         text = event.get_message_str().strip()
-        if not wizard or re.match(r"^[#/]?exloli", text) or self.closing or key in self.busy:
+        if re.match(r"^[#/]?exloli", text) or self.closing:
+            return
+        if not wizard:
+            await self.natural_search(event, text)
+            return
+        if key in self.busy:
             return
         if not self.role(event) or not self.config["accepted_terms"]:
             self.wizards.pop(key, None)

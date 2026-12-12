@@ -79,6 +79,12 @@
     "hint": "每页发送一张含原始封面缩略图的图片。可关闭封面显示。",
     "default": 5
   },
+  "natural_search": {
+    "type": "bool",
+    "description": "明确的漫画搜索请求直接调用插件",
+    "hint": "群内须 @机器人，例如帮我搜一下东方 Project 的漫画。沿用模型调用权限，不经过模型选工具。关闭后由模型自行选择。",
+    "default": true
+  },
   "enable_llm_tool": {
     "type": "bool",
     "description": "模型调用总开关",
